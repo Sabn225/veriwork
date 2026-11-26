@@ -1,51 +1,46 @@
 'use client';
 import Link from 'next/link';
+import Logo from './ui/Logo';
+import ThemeToggle from './ThemeToggle';
+import LanguageSelect from './LanguageSelect';
 import { useLanguage } from '../lib/LanguageContext';
+import { FOOTER_COLUMNS } from './landing/navData';
 
-// Only links that lead somewhere real. The Company / Legal / social columns were removed because
-// their targets (#about, #privacy, #linkedin ...) did not exist. Their translation keys are still in dictionary.js.
+// Public site footer. Every link goes to a page or section that exists; there are no social, legal or pricing placeholders
+// because those destinations do not exist yet. Add them here when they do.
 export default function Footer() {
   const { t } = useLanguage();
-  const currentYear = new Date().getFullYear();
+  const year = new Date().getFullYear();
 
   return (
-    <footer className="site-footer">
-      <div className="container footer-main">
-
-        <div className="footer-brand">
-          <Link href="/" className="footer-brand-link">
-            <img src="/logo-icon.png" alt="VeriWork Icon" className="logo-img" />
-            <span>VeriWork</span>
-          </Link>
-          <p className="footer-desc">{t('footer.desc')}</p>
+    <footer className="ft">
+      <div className="container ft-main">
+        <div className="ft-brand">
+          <Logo />
+          <p className="ft-desc">{t('footer.desc')}</p>
         </div>
 
-        <nav aria-label="Product">
-          <h2 className="footer-title">{t('footer.product')}</h2>
-          <ul className="footer-links">
-            <li><Link href="/#features">{t('nav.features')}</Link></li>
-            <li><Link href="/#how-it-works">{t('nav.howItWorks')}</Link></li>
-            <li><Link href="/#credential">{t('nav.credential')}</Link></li>
-            <li><Link href="/browse">{t('nav.exploreProjects')}</Link></li>
-            <li><Link href="/#trust">{t('nav.trustSystem')}</Link></li>
-          </ul>
-        </nav>
-
-        <nav aria-label="Account">
-          <h2 className="footer-title">{t('footer.account')}</h2>
-          <ul className="footer-links">
-            <li><Link href="/login">{t('auth.login')}</Link></li>
-            <li><Link href="/signup">{t('auth.signup')}</Link></li>
-          </ul>
-        </nav>
-
+        {FOOTER_COLUMNS.map((column) => (
+          <nav key={column.title} className="ft-col" aria-labelledby={`ft-${column.title}`}>
+            <h2 id={`ft-${column.title}`} className="ft-title">{t(column.title)}</h2>
+            <ul className="ft-links">
+              {column.links.map((link) => (
+                <li key={link.href}><Link href={link.href}>{t(link.label)}</Link></li>
+              ))}
+            </ul>
+          </nav>
+        ))}
       </div>
 
-      <div className="footer-bottom">
-        <div className="container footer-bottom-inner">
-          <p className="footer-copy">
-            &copy; <span>{currentYear}</span> VeriWork. <span>{t('footer.rights')}</span>
+      <div className="ft-bottom">
+        <div className="container ft-bottom-inner">
+          <p className="ft-copy">
+            &copy; <span suppressHydrationWarning>{year}</span> Wellchance. {t('footer.rights')}
           </p>
+          <div className="ft-prefs">
+            <LanguageSelect />
+            <ThemeToggle className="icon-btn-bordered" />
+          </div>
         </div>
       </div>
     </footer>

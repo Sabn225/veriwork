@@ -1,61 +1,48 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import Button from '../../../components/ui/Button';
+import Icon from '../../../components/ui/Icon';
+import { AuthHeading, PreviewNote, SignedInNote } from '../../../components/auth/AuthParts';
+import { ROLES } from '../../../lib/accounts/rules';
 import { useLanguage } from '../../../lib/LanguageContext';
 import { usePageTitle } from '../../../lib/usePageTitle';
-import { signUp } from '../../../lib/auth';
-import TextField from '../../../components/Field';
-import { authErrorMessage, isEmail } from '../../../components/auth/authErrors';
 
-export default function SignupPage() {
-  usePageTitle('auth.signupTitle');
+const CARDS = { freelancer: { icon: 'user-check', key: 'freelancer', button: 'acc.join.asFreelancer' }, business: { icon: 'building', key: 'business', button: 'acc.join.asBusiness' } };
+
+// Step one of joining: choose the account type. Each type then gets its own form and its own registration steps.
+export default function JoinPage() {
+  usePageTitle('acc.join.title');
   const { t } = useLanguage();
   const router = useRouter();
-  const formRef = useRef(null);
-  const [v, setV] = useState({ name: '', email: '', password: '' });
-  const [errors, setErrors] = useState({});
-  const [alert, setAlert] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => { setV({ ...v, [k]: e.target.value }); setErrors({ ...errors, [k]: '' }); };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    const next = {};
-    if (!v.name.trim()) next.name = t('form.required');
-    if (!isEmail(v.email)) next.email = t('err.email');
-    if (v.password.length < 8) next.password = t('err.passwordShort');
-    setErrors(next);
-    if (Object.keys(next).length) {
-      setAlert(t('err.summary'));
-      requestAnimationFrame(() => formRef.current?.querySelector('[aria-invalid="true"]')?.focus());
-      return;
-    }
-    setAlert('');
-    setBusy(true);
-    try {
-      await signUp({ name: v.name.trim(), email: v.email.trim(), password: v.password });
-      router.push('/dashboard');
-    } catch (err) {
-      setAlert(authErrorMessage(err, t));
-      setBusy(false);
-    }
-  };
+  const [role, setRole] = useState('');
 
   return (
     <>
-      <h1 className="auth-title">{t('auth.signupTitle')}</h1>
-      <p className="auth-lead">{t('auth.signupLead')}</p>
+      <AuthHeading title={t('acc.join.title')} lead={t('acc.join.lead')} />
+      <SignedInNote />
 
-      <form className="auth-form" noValidate onSubmit={submit} ref={formRef}>
-        {alert && <p className="form-alert" data-tone="error" role="alert">{alert}</p>}
-        <TextField name="name" label={t('auth.name')} value={v.name} onChange={set('name')} error={errors.name} required autoComplete="name" />
-        <TextField type="email" name="email" label={t('auth.email')} value={v.email} onChange={set('email')} error={errors.email} required autoComplete="email" inputMode="email" />
-        <TextField type="password" name="password" label={t('auth.password')} value={v.password} onChange={set('password')} error={errors.password} hint={t('auth.passwordHint')} required autoComplete="new-password" />
-        <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>{busy ? t('auth.wait') : t('auth.signupSubmit')}</button>
+      <form
+        className="auth-form"
+        onSubmit={(event) => { event.preventDefault(); if (role) router.push(`/signup/${role}`); }}
+      >
+        <fieldset className="role-cards">
+          <legend className="visually-hidden">{t('acc.join.type')}</legend>
+          {ROLES.map((value) => (
+            <label key={value} className="role-card">
+              <input type="radio" name="role" value={value} checked={role === value} onChange={() => setRole(value)} />
+              <span className="role-icon" aria-hidden="true"><Icon name={CARDS[value].icon} /></span>
+              <span className="role-name">{t(`acc.join.${CARDS[value].key}`)}</span>
+              <span className="role-text">{t(`acc.join.${CARDS[value].key}Text`)}</span>
+            </label>
+          ))}
+        </fieldset>
+        <Button type="submit" size="lg" block disabled={!role}>{role ? t(CARDS[role].button) : t('acc.join.choose')}</Button>
       </form>
 
-      <p className="auth-alt">{t('auth.haveAccount')} <Link href="/login">{t('auth.login')}</Link></p>
+      <PreviewNote />
+      <p className="auth-alt">{t('auth.haveAccount')} <Link className="text-link" href="/login">{t('auth.loginSubmit')}</Link></p>
     </>
   );
 }

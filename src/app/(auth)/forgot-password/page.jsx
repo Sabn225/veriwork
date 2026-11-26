@@ -1,60 +1,52 @@
 'use client';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import Alert from '../../../components/ui/Alert';
+import Button from '../../../components/ui/Button';
+import Field from '../../../components/Field';
+import { AuthDone, AuthHeading, FormFailure, PreviewNote } from '../../../components/auth/AuthParts';
+import { isEmail } from '../../../components/auth/authErrors';
+import { useAuthForm } from '../../../components/auth/useAuthForm';
+import { requestPasswordReset } from '../../../lib/auth';
 import { useLanguage } from '../../../lib/LanguageContext';
 import { usePageTitle } from '../../../lib/usePageTitle';
-import { requestPasswordReset } from '../../../lib/auth';
-import TextField from '../../../components/Field';
-import { authErrorMessage, isEmail } from '../../../components/auth/authErrors';
 
 export default function ForgotPasswordPage() {
   usePageTitle('auth.forgotTitle');
   const { t } = useLanguage();
-  const formRef = useRef(null);
-  const [email, setEmail] = useState('');
-  const [error, setError] = useState('');
-  const [alert, setAlert] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!isEmail(email)) {
-      setError(t('err.email'));
-      requestAnimationFrame(() => formRef.current?.querySelector('[aria-invalid="true"]')?.focus());
-      return;
-    }
-    setAlert('');
-    setBusy(true);
-    try {
-      await requestPasswordReset({ email: email.trim() });
-      // Same message whether or not the account exists, so this form cannot be used to look up who has an account.
-      setDone(true);
-    } catch (err) {
-      setAlert(authErrorMessage(err, t));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [sent, setSent] = useState(false);
+  const form = useAuthForm({
+    initial: { email: '' },
+    validate: (v) => (isEmail(v.email) ? {} : { email: t('err.email') }),
+    onSubmit: async (v) => {
+      await requestPasswordReset({ email: v.email.trim() });
+      // Same message whether or not the account exists, so this form cannot be used to find out who has an account.
+      setSent(true);
+    },
+  });
 
   return (
     <>
-      <h1 className="auth-title">{t('auth.forgotTitle')}</h1>
-      <p className="auth-lead">{t('auth.forgotLead')}</p>
+      <AuthHeading title={t('auth.forgotTitle')} lead={sent ? null : t('auth.forgotLead')} />
 
-      {done ? (
-        <div className="auth-form">
-          <p className="form-alert" data-tone="success" role="status">{t('auth.forgotDone')}</p>
-          <Link className="btn btn-secondary btn-lg" href="/login">{t('auth.backToLogin')}</Link>
-        </div>
+      {sent ? (
+        <AuthDone>
+          <Alert tone="success">{t('auth.forgotDone')}</Alert>
+          <Button href="/login" variant="secondary" size="lg" block>{t('auth.backToLogin')}</Button>
+        </AuthDone>
       ) : (
         <>
-          <form className="auth-form" noValidate onSubmit={submit} ref={formRef}>
-            {alert && <p className="form-alert" data-tone="error" role="alert">{alert}</p>}
-            <TextField type="email" name="email" label={t('auth.email')} value={email} onChange={(e) => { setEmail(e.target.value); setError(''); }} error={error} required autoComplete="email" inputMode="email" />
-            <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>{busy ? t('auth.wait') : t('auth.forgotSubmit')}</button>
+          <form className="auth-form" noValidate onSubmit={form.submit}>
+            <FormFailure failure={form.failure} />
+            <Field
+              type="email" name="email" size="lg" icon="mail" label={t('auth.email')} placeholder={t('auth.emailPlaceholder')}
+              value={form.values.email} onChange={form.change('email')} error={form.errors.email}
+              required autoComplete="email" inputMode="email"
+            />
+            <Button type="submit" size="lg" block loading={form.busy}>{form.busy ? t('auth.wait') : t('auth.forgotSubmit')}</Button>
           </form>
-          <p className="auth-alt"><Link href="/login">{t('auth.backToLogin')}</Link></p>
+          <PreviewNote />
+          <p className="auth-alt">{t('auth.forgotBack')} <Link className="text-link" href="/login">{t('auth.loginSubmit')}</Link></p>
         </>
       )}
     </>

@@ -71,3 +71,8 @@ node_modules/
 # Uploaded files
 public/uploads/*
 !public/uploads/.gitkeep
+
+.next/
+node_modules/
+.env
+.env*.local

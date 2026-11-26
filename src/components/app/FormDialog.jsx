@@ -1,117 +1,104 @@
 'use client';
-import { useRef, useState } from 'react';
-import Dialog from './Dialog';
-import TextField from '../Field';
+import { useState } from 'react';
+import Modal from '../ui/Modal';
+import Alert from '../ui/Alert';
+import Button from '../ui/Button';
+import Field from '../Field';
 import { useLanguage } from '../../lib/LanguageContext';
 
-// Config-driven form in a dialog.
-// fields: [{ name, label, type: 'text'|'textarea'|'select'|'number'|'checks', required, optional, hint, options, emptyText, placeholder }]
-// Required fields and numbers are validated here; the first invalid field is focused. onSubmit receives plain values.
-function Body({ fields, initial, submitLabel, onSubmit, onClose }) {
-  const { t } = useLanguage();
-  const formRef = useRef(null);
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(fields.map((f) => [f.name, initial?.[f.name] ?? (f.type === 'checks' ? [] : '')]))
-  );
-  const [errors, setErrors] = useState({});
+// A dialog that edits one record from a list of field definitions: validation, error summary, focus on the first error.
+//
+//   <FormDialog
+//     open={open} onClose={close} title="Add experience" description="…"
+//     fields={[
+//       { name: 'title', label: 'Title', required: true, maxLength: 90 },
+//       { name: 'period', label: 'Period', hint: '2024 – 2025' },
+//       { name: 'description', label: 'Description', as: 'textarea', rows: 4, optional: true },
+//       { name: 'kind', label: 'Type', as: 'select', options: [{ value: 'a', label: 'A' }] },
+//       { name: 'price', label: 'Price', type: 'number', min: 0, validate: (v) => (Number(v) > 0 ? null : 'Enter a price above 0.') },
+//     ]}
+//     initial={{ title: 'Existing value' }}      values to start from (edit) — empty for "add"
+//     submitLabel="Save"  onSubmit={(values) => …}   values are trimmed strings
+//   />
+// The form starts fresh every time it opens, so one FormDialog can serve both "add" and "edit".
+export default function FormDialog(props) {
+  return props.open ? <FormDialogBody {...props} /> : null;
+}
 
-  const set = (name, v) => {
-    setValues((s) => ({ ...s, [name]: v }));
-    if (errors[name]) setErrors((e) => ({ ...e, [name]: '' }));
-  };
-  const toggle = (name, v) => {
-    const cur = values[name] || [];
-    set(name, cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]);
+function FormDialogBody({ onClose, title, description, fields, initial = {}, submitLabel, onSubmit, size = 'md', children }) {
+  const { t } = useLanguage();
+  const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.name, initial[f.name] ?? ''])));
+  const [errors, setErrors] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+
+  const setValue = (name) => (e) => {
+    const next = e.target.value;
+    setValues((v) => ({ ...v, [name]: next }));
+    if (errors[name]) setErrors((er) => ({ ...er, [name]: undefined }));
   };
 
   const submit = (e) => {
     e.preventDefault();
-    const next = {};
-    for (const f of fields) {
-      if (f.type === 'checks') continue;
-      const s = String(values[f.name] ?? '').trim();
-      if (f.required && !s) next[f.name] = t('form.required');
-      else if (f.type === 'number' && s && !(Number(s) > 0)) next[f.name] = t('form.number');
-    }
-    setErrors(next);
-    if (Object.keys(next).length) {
-      requestAnimationFrame(() => formRef.current?.querySelector('[aria-invalid="true"]')?.focus());
+    const trimmed = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+    const found = {};
+    fields.forEach((f) => {
+      const value = trimmed[f.name];
+      if (f.required && !value) found[f.name] = t('form.required');
+      else if (f.validate && value) { const message = f.validate(value, trimmed); if (message) found[f.name] = message; }
+    });
+    setErrors(found);
+    setSubmitted(true);
+    if (Object.keys(found).length) {
+      requestAnimationFrame(() => {
+        const first = document.querySelector('.modal [aria-invalid="true"]');
+        if (first) first.focus();
+      });
       return;
     }
-    const out = {};
-    for (const f of fields) {
-      const v = values[f.name];
-      if (f.type === 'checks') out[f.name] = v;
-      else if (f.type === 'number') out[f.name] = String(v).trim() === '' ? '' : Number(v);
-      else out[f.name] = String(v).trim();
-    }
-    onSubmit(out);
+    onSubmit(trimmed);
     onClose();
   };
 
-  return (
-    <form className="dialog-form" noValidate onSubmit={submit} ref={formRef}>
-      <div className="dialog-body">
-        <div className="form-grid">
-          {fields.map((f, i) => {
-            if (f.type === 'checks') {
-              return (
-                <fieldset key={f.name} className="form-field fieldset">
-                  <legend className="form-label">{f.label}</legend>
-                  {f.hint && <p className="form-hint">{f.hint}</p>}
-                  {(f.options || []).length === 0 ? (
-                    <p className="form-hint">{f.emptyText}</p>
-                  ) : (
-                    <div className="checks">
-                      {f.options.map((o) => (
-                        <label key={o.value} className="check">
-                          <input type="checkbox" checked={(values[f.name] || []).includes(o.value)} onChange={() => toggle(f.name, o.value)} />
-                          <span>{o.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </fieldset>
-              );
-            }
-            const as = f.type === 'textarea' ? 'textarea' : f.type === 'select' ? 'select' : 'input';
-            return (
-              <TextField
-                key={f.name}
-                name={f.name}
-                label={f.label}
-                as={as}
-                type={f.type === 'number' ? 'number' : 'text'}
-                value={values[f.name]}
-                onChange={(e) => set(f.name, e.target.value)}
-                error={errors[f.name]}
-                hint={f.hint}
-                required={f.required}
-                optional={f.optional}
-                options={f.options}
-                placeholder={f.placeholder}
-                controlProps={{
-                  ...(i === 0 ? { 'data-autofocus': '' } : {}),
-                  ...(f.type === 'number' ? { min: 1, step: 1, inputMode: 'numeric' } : {}),
-                }}
-              />
-            );
-          })}
-        </div>
-      </div>
-      <div className="dialog-foot">
-        <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button type="submit" className="btn btn-primary">{submitLabel || t('common.save')}</button>
-      </div>
-    </form>
-  );
-}
+  const hasErrors = Object.values(errors).some(Boolean);
 
-// The body only exists while the dialog is open, so its state starts fresh from `initial` every time.
-export default function FormDialog({ open, onClose, title, ...rest }) {
   return (
-    <Dialog open={open} onClose={onClose} title={title}>
-      <Body {...rest} onClose={onClose} />
-    </Dialog>
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      description={description}
+      size={size}
+      onSubmit={submit}
+      footer={(
+        <>
+          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="submit">{submitLabel || t('common.save')}</Button>
+        </>
+      )}
+    >
+      <div className="form-grid">
+        {submitted && hasErrors ? (
+          <Alert tone="danger">{t('err.summary')}</Alert>
+        ) : null}
+        {fields.map((f, index) => {
+          const { name } = f;
+          const fieldProps = { ...f };
+          delete fieldProps.name; // passed explicitly below
+          delete fieldProps.validate; // only used by the dialog, must not reach the input
+          return (
+            <Field
+              key={name}
+              name={name}
+              value={values[name]}
+              onChange={setValue(name)}
+              error={errors[name]}
+              controlProps={index === 0 ? { 'data-autofocus': true } : undefined}
+              {...fieldProps}
+            />
+          );
+        })}
+        {children}
+      </div>
+    </Modal>
   );
 }

@@ -1,87 +1,116 @@
 'use client';
 import Link from 'next/link';
+import './trust.css';
+import Badge from '../../../components/ui/Badge';
+import { ProgressRing } from '../../../components/ui/Progress';
+import { Icon, PageHeader, Progress, Section } from '../../../components/app/Common';
+import { useApp } from '../../../components/app/AppState';
 import { useLanguage } from '../../../lib/LanguageContext';
-import { usePageTitle } from '../../../lib/usePageTitle';
 import { TRUST_FACTORS, loc } from '../../../lib/sampleApp';
-import { PageHeader, Progress, Section } from '../../../components/app/Common';
+import { usePageTitle } from '../../../lib/usePageTitle';
 
-// The scoring system is not implemented. Every number here comes from lib/sampleApp.js and is labelled as an example.
-const factorStatus = (f) => (f.earned >= f.max ? 'done' : f.earned > 0 ? 'partial' : 'todo');
-const BADGE = { done: 'badge-ok badge-dot', partial: 'badge-pending', todo: 'badge-neutral badge-dot' };
+const PRINCIPLES = [
+  { id: 'p1', icon: 'shield-check' },
+  { id: 'p2', icon: 'layers' },
+  { id: 'p3', icon: 'qr' },
+];
 
 export default function TrustPage() {
-  usePageTitle('app.nav.trust');
   const { t, language } = useLanguage();
+  usePageTitle('app.nav.trust');
+  const { counts } = useApp();
 
-  const total = TRUST_FACTORS.reduce((n, f) => n + f.earned, 0);
-  const max = TRUST_FACTORS.reduce((n, f) => n + f.max, 0);
-  const open = TRUST_FACTORS.filter((f) => f.earned < f.max);
+  const earned = TRUST_FACTORS.reduce((sum, f) => sum + f.earned, 0);
+  const max = TRUST_FACTORS.reduce((sum, f) => sum + f.max, 0);
 
   return (
-    <>
-      <PageHeader title={t('app.nav.trust')} lead={t('ts.lead')} />
-      <p className="notice" role="note"><strong>{t('common.sample')}.</strong> {t('ts.illustrative')}</p>
+    <div className="app-page">
+      <PageHeader title={t('ts.title')} lead={t('ts.lead')} />
 
-      <div className="score-grid" style={{ marginTop: 24 }}>
-        <section className="panel" aria-labelledby="score-h">
-          <h2 className="panel-title" id="score-h">{t('ts.score')}</h2>
-          <p className="score-num">{total}<small> / {max}</small></p>
-          <Progress value={total} max={max} label={t('ts.score')} />
-          <p className="panel-note">{t('ts.outOf')} · {t('ts.example')}</p>
+      <p className="hint-box"><Icon name="info" />{t('ts.sampleNote')}</p>
+
+      <div className="ts-top">
+        <section className="ts-score" aria-labelledby="ts-score-title">
+          <div className="ts-score-head">
+            <h2 id="ts-score-title" className="ts-score-title">{t('ts.score.title')}</h2>
+            <Badge tone="neutral">{t('common.sample')}</Badge>
+          </div>
+          <ProgressRing value={earned} max={max} size={176} stroke={12} label={t('ts.score.label', { earned, max })}>
+            <span className="ts-score-num"><span>{earned}</span><small>/ {max}</small></span>
+          </ProgressRing>
+          <p className="ts-score-text">{t('ts.score.text')}</p>
         </section>
-        <section className="panel" aria-labelledby="how-h">
-          <h2 className="panel-title" id="how-h">{t('ts.how')}</h2>
-          <p>{t('ts.howText')}</p>
-        </section>
+
+        <Section id="entries" title={t('ts.entries.title')} lead={t('ts.entries.lead')}>
+          <ul className="ts-counts">
+            <li>
+              <span className="ts-count-value">{counts.verified}</span>
+              <Badge tone="verified" icon="check">{t('ts.entries.verified')}</Badge>
+              <span className="ts-count-text">{t('trust.verifiedText')}</span>
+            </li>
+            <li>
+              <span className="ts-count-value">{counts.self}</span>
+              <Badge tone="self">{t('ts.entries.self')}</Badge>
+              <span className="ts-count-text">{t('trust.selfText')}</span>
+            </li>
+            <li>
+              <span className="ts-count-value">{counts.pending}</span>
+              <Badge tone="pending">{t('ts.entries.pending')}</Badge>
+              <span className="ts-count-text">{t('prof.verify.sent')}</span>
+            </li>
+          </ul>
+          <p style={{ marginTop: 16 }}>
+            <Link href="/profile#experience" className="link-arrow">{t('ts.entries.manage')}<Icon name="arrow-right" /></Link>
+          </p>
+        </Section>
       </div>
 
-      <div className="stack" style={{ marginTop: 36 }}>
-        <Section id="factors" title={t('ts.factors')}>
-          <div className="table-wrap">
-            <table className="table">
-              <caption className="visually-hidden">{t('ts.factors')}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('ts.factor')}</th>
-                  <th scope="col" className="num">{t('ts.points')}</th>
-                  <th scope="col">{t('ts.status')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {TRUST_FACTORS.map((f) => {
-                  const st = factorStatus(f);
-                  return (
-                    <tr key={f.id}>
-                      <td>
-                        <p className="factor-name">{loc(f.name, language)}</p>
-                        <p className="factor-text">{loc(f.text, language)}</p>
-                      </td>
-                      <td className="num">{f.earned} / {f.max}</td>
-                      <td><span className={`badge ${BADGE[st]}`}>{t(`ts.${st}`)}</span></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      <Section id="factors" title={t('ts.factors.title')} lead={t('ts.factors.lead')}>
+        <ul className="ts-factors">
+          {TRUST_FACTORS.map((factor) => {
+            const name = loc(factor.name, language);
+            const points = t('ts.factor.points', { earned: factor.earned, max: factor.max });
+            return (
+              <li key={factor.id} className="ts-factor">
+                <div className="ts-factor-head">
+                  <h3 className="ts-factor-name">{name}</h3>
+                  <p className="ts-factor-points">{points}</p>
+                </div>
+                <Progress value={factor.earned} max={factor.max} label={`${name}: ${points}`} />
+                <p className="ts-factor-text">{loc(factor.text, language)}</p>
+                <div className="ts-factor-next">
+                  <p><Icon name="arrow-right" /><span><span className="ts-factor-next-label">{t('ts.factor.next')}:</span> {loc(factor.action, language)}</span></p>
+                  {factor.href ? (
+                    <Link href={factor.href} className="link-arrow" aria-label={`${t('ts.factor.open')}: ${name}`}>{t('ts.factor.open')}<Icon name="arrow-right" /></Link>
+                  ) : <Badge tone="neutral">{t('ts.factor.unavailable')}</Badge>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
+
+      <div className="ts-bottom">
+        <Section id="how" title={t('ts.how.title')} lead={t('ts.how.lead')}>
+          <div className="ts-principles">
+            {PRINCIPLES.map((p) => (
+              <div key={p.id} className="ts-principle">
+                <span className="icon-tile" aria-hidden="true"><Icon name={p.icon} /></span>
+                <h3>{t(`trust.${p.id}.title`)}</h3>
+                <p>{t(`trust.${p.id}.text`)}</p>
+              </div>
+            ))}
           </div>
         </Section>
 
-        {open.length > 0 && (
-          <Section id="raise" title={t('ts.next')}>
-            <ul className="raise-list">
-              {open.map((f) => (
-                <li key={f.id}>
-                  <div>
-                    <p className="factor-name">{loc(f.name, language)} <span className="raise-pts">+{f.max - f.earned} {t('ts.pts')}</span></p>
-                    <p className="factor-text">{loc(f.action, language)}</p>
-                  </div>
-                  {f.href && <Link className="btn btn-secondary btn-sm" href={f.href}>{t('common.go')}</Link>}
-                </li>
-              ))}
-            </ul>
-          </Section>
-        )}
+        <Section id="limits" title={t('ts.limits.title')} lead={t('ts.limits.lead')}>
+          <ul className="ts-limits">
+            {['review', 'identity', 'reference'].map((id) => (
+              <li key={id}><Icon name="info" /><span>{t(`ts.limits.${id}`)}</span></li>
+            ))}
+          </ul>
+        </Section>
       </div>
-    </>
+    </div>
   );
 }

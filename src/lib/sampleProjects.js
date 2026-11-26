@@ -1,5 +1,7 @@
 // ILLUSTRATIVE DATA ONLY. These listings are samples for the landing-page explorer and are labelled as such in the UI.
 // Replace this module with a real data source (API call) when project listings exist.
+import { SAMPLE_I18N } from './sampleProjects.i18n.js';
+
 export const PROJECT_CATEGORIES = ['writing', 'design', 'development', 'marketing', 'data'];
 
 export const SAMPLE_PROJECTS = [
@@ -64,3 +66,14 @@ export const SAMPLE_PROJECTS = [
     detail: { en: 'Each guide is two to three pages. A glossary of company terms is provided, and a bilingual reviewer checks the final text.', vi: 'Mỗi tài liệu dài hai đến ba trang. Có sẵn bảng thuật ngữ của công ty và một người song ngữ sẽ rà soát bản cuối.' },
   },
 ];
+
+// English and Vietnamese are written above; the other languages are added to the same { language: text } objects.
+for (const [code, rows] of Object.entries(SAMPLE_I18N)) {
+  rows.forEach(([title, duration, summary, detail], i) => {
+    const project = SAMPLE_PROJECTS[i];
+    project.title[code] = title;
+    project.duration[code] = duration;
+    project.summary[code] = summary;
+    project.detail[code] = detail;
+  });
+}

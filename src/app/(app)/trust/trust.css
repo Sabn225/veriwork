@@ -1,0 +1,43 @@
+/* Trust Score page — classes prefixed ts- */
+.ts-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: stretch; }
+@media (min-width: 900px) { .ts-top { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
+.ts-score {
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 16px; overflow: hidden; text-align: center;
+  padding: clamp(24px, 3vw, 36px); border: 1px solid var(--color-primary-line); border-radius: var(--radius-lg);
+  background: linear-gradient(165deg, var(--color-primary-soft), var(--color-surface) 70%); box-shadow: var(--shadow-soft);
+}
+.ts-score::after { content: ""; position: absolute; right: -70px; top: -70px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(closest-side, var(--glow-1), transparent); pointer-events: none; }
+.ts-score-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; }
+.ts-score-title { font-size: 1.125rem; font-weight: 700; letter-spacing: -0.004em; }
+.ts-score-num { display: grid; gap: 2px; line-height: 1; }
+.ts-score-num small { font-size: 0.9375rem; font-weight: 600; letter-spacing: 0; color: var(--color-text-muted); }
+.ts-score-text { max-width: 36ch; font-size: var(--fs-sm); line-height: 1.6; color: var(--color-text-secondary); }
+
+.ts-counts { display: grid; gap: 14px; }
+.ts-counts li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 14px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-sunken); }
+.ts-count-value { grid-row: span 2; min-width: 2ch; font-family: var(--font-display); font-size: 1.75rem; font-weight: 700; letter-spacing: -0.012em; font-variant-numeric: tabular-nums; text-align: center; }
+.ts-count-text { font-size: var(--fs-sm); color: var(--color-text-secondary); }
+
+.ts-factors { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ts-factor { display: grid; gap: 10px; padding: 20px 0; border-top: 1px solid var(--color-border); }
+.ts-factor:first-child { padding-top: 0; border-top: 0; }
+.ts-factor:last-child { padding-bottom: 0; }
+.ts-factor-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; }
+.ts-factor-name { font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.002em; }
+.ts-factor-points { font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-primary-ink); }
+.ts-factor-text { font-size: var(--fs-sm); line-height: 1.6; color: var(--color-text-secondary); }
+.ts-factor-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--color-surface-sunken); font-size: var(--fs-sm); }
+.ts-factor-next p { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--color-text); }
+.ts-factor-next .icon { flex: none; width: 1rem; height: 1rem; color: var(--color-primary); }
+.ts-factor-next-label { font-weight: 700; }
+
+.ts-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (min-width: 1100px) { .ts-bottom { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+.ts-principles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.ts-principle { display: grid; align-content: start; gap: 10px; padding: 20px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-sunken); }
+.ts-principle h3 { font-size: 1rem; font-weight: 700; letter-spacing: -0.002em; }
+.ts-principle p { font-size: var(--fs-sm); line-height: 1.6; color: var(--color-text-secondary); }
+
+.ts-limits { display: grid; gap: 12px; }
+.ts-limits li { display: flex; align-items: flex-start; gap: 12px; font-size: var(--fs-sm); line-height: 1.55; color: var(--color-text-secondary); }
+.ts-limits .icon { flex: none; width: 1.125rem; height: 1.125rem; margin-top: 2px; color: var(--color-text-muted); }

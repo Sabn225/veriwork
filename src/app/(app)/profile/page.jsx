@@ -1,300 +1,448 @@
 'use client';
+import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { useLanguage } from '../../../lib/LanguageContext';
-import { usePageTitle } from '../../../lib/usePageTitle';
-import { SAMPLE_REFERENCE, loc } from '../../../lib/sampleApp';
-import { useApp } from '../../../components/app/AppState';
-import { Avatar, Icon, PageHeader, Progress, Section, StatusBadge } from '../../../components/app/Common';
-import Dialog from '../../../components/app/Dialog';
+import './profile.css';
+import Badge from '../../../components/ui/Badge';
+import Button from '../../../components/ui/Button';
+import Modal from '../../../components/ui/Modal';
+import { ProgressRing } from '../../../components/ui/Progress';
+import { useToast } from '../../../components/ui/Toast';
+import Field from '../../../components/Field';
 import FormDialog from '../../../components/app/FormDialog';
-import TextField from '../../../components/Field';
+import { Avatar, Icon, PageHeader, Progress, Section, StatusBadge, fold } from '../../../components/app/Common';
+import { useApp } from '../../../components/app/AppState';
+import { useLanguage } from '../../../lib/LanguageContext';
+import { SAMPLE_REFERENCE, loc } from '../../../lib/sampleApp';
+import { usePageTitle } from '../../../lib/usePageTitle';
 
-// Links typed by the user are only shown as links when they are http(s).
-const toUrl = (v) => (!v ? '' : /^https?:\/\//i.test(v) ? v : `https://${v}`);
-const isHttp = (v) => /^https?:\/\//i.test(v || '');
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_SKILLS = 20;
+const LIST_ICONS = { experience: 'briefcase', education: 'graduation', portfolio: 'folder', achievements: 'award' };
+
+// Only http(s) links are ever rendered as links (a pasted javascript: URL must never become a clickable href).
+const safeUrl = (value) => {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch (e) {
+    return '';
+  }
+};
 
 export default function ProfilePage() {
-  usePageTitle('app.nav.profile');
   const { t, language } = useLanguage();
-  const { state, dispatch, completion, counts } = useApp();
-  const L = (v) => loc(v, language);
+  usePageTitle('app.nav.profile');
+  const toast = useToast();
+  const { state, dispatch, counts, checklist, completion } = useApp();
+  const { user, photoUrl } = state;
 
-  const [dlg, setDlg] = useState(null);       // { kind: 'profile' | list name, id?: string }
-  const [removing, setRemoving] = useState(null); // { list, id, title }
+  const [dialog, setDialog] = useState(null); // { list: 'user' | 'experience' | …, item?: entry }
+  const [removing, setRemoving] = useState(null); // { list, item }
   const [photoError, setPhotoError] = useState('');
   const [skill, setSkill] = useState('');
   const [skillError, setSkillError] = useState('');
-  const [live, setLive] = useState('');
-  const fileRef = useRef(null);
+  const fileInput = useRef(null);
 
-  const entries = [...state.experience, ...state.achievements];
-  const verified = entries.filter((e) => e.status === 'verified');
+  const done = checklist.filter((step) => step.done).length;
+  const about = loc(user.about, language);
 
-  // ----- dialog configuration -----
-  const find = (list, id) => state[list].find((i) => i.id === id);
-  const editing = dlg && dlg.id ? find(dlg.kind, dlg.id) : null;
-  const sectionName = { experience: t('prof.experience'), education: t('prof.education'), portfolio: t('prof.portfolio'), achievements: t('prof.achievements') };
-  const addTitle = { experience: t('prof.addExperience'), education: t('prof.addEducation'), portfolio: t('prof.addPortfolio'), achievements: t('prof.addAchievement') };
-
-  const listForm = (kind) => {
-    const fields = {
-      experience: [
-        { name: 'title', label: t('form.title'), required: true },
-        { name: 'org', label: t('form.organization'), required: true },
-        { name: 'period', label: t('form.period'), hint: t('form.periodHint') },
-        { name: 'description', label: t('form.description'), type: 'textarea', optional: true },
-      ],
-      education: [
-        { name: 'school', label: t('form.school'), required: true },
-        { name: 'degree', label: t('form.degree'), required: true },
-        { name: 'period', label: t('form.period'), hint: t('form.periodHint') },
-      ],
-      portfolio: [
-        { name: 'title', label: t('form.title'), required: true },
-        { name: 'description', label: t('form.description'), type: 'textarea', optional: true },
-        { name: 'link', label: t('form.link'), optional: true, placeholder: 'https://' },
-      ],
-      achievements: [
-        { name: 'title', label: t('form.title'), required: true },
-        { name: 'year', label: t('form.year'), optional: true },
-      ],
-    }[kind];
-    const initial = editing && Object.fromEntries(fields.map((f) => [f.name, L(editing[f.name])]));
-    return {
-      title: editing ? `${t('common.edit')} · ${sectionName[kind]}` : addTitle[kind],
-      submitLabel: editing ? t('common.save') : t('common.add'),
-      fields,
-      initial,
-      onSubmit: (v) => {
-        const values = kind === 'portfolio' ? { ...v, link: toUrl(v.link) } : v;
-        if (editing) dispatch({ type: 'update', list: kind, id: editing.id, patch: values });
-        else dispatch({ type: 'add', list: kind, item: kind === 'experience' || kind === 'achievements' ? { status: 'self', ...values } : values });
-      },
-    };
-  };
-
-  const profileForm = () => ({
-    title: t('prof.edit'),
-    fields: [
-      { name: 'name', label: t('form.name'), required: true },
-      { name: 'headline', label: t('form.headline') },
-      { name: 'location', label: t('form.location') },
-      { name: 'about', label: t('form.about'), type: 'textarea' },
-    ],
-    initial: { name: state.user.name, headline: L(state.user.headline), location: state.user.location, about: L(state.user.about) },
-    onSubmit: (v) => dispatch({ type: 'user', patch: v }),
-  });
-
-  const form = dlg ? (dlg.kind === 'profile' ? profileForm() : listForm(dlg.kind)) : null;
-
-  // ----- actions -----
-  const onPhoto = (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = '';
+  // ---- photo -----------------------------------------------------------------------------------------------------
+  const onPhoto = (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = ''; // lets the same file be chosen again later
     if (!file) return;
-    if (!file.type.startsWith('image/')) { setPhotoError(t('prof.photoError')); return; }
+    if (!PHOTO_TYPES.includes(file.type)) { setPhotoError(t('prof.photo.errorType')); return; }
+    if (file.size > MAX_PHOTO_BYTES) { setPhotoError(t('prof.photo.errorSize')); return; }
     setPhotoError('');
-    if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
     dispatch({ type: 'photo', url: URL.createObjectURL(file) });
+    toast.success(t('prof.photo.updated'));
+  };
+  const removePhoto = () => {
+    dispatch({ type: 'photo', url: '' });
+    setPhotoError('');
+    toast.info(t('prof.photo.removed'));
   };
 
-  const requestVerification = (list, item) => {
-    dispatch({ type: 'update', list, id: item.id, patch: { status: 'pending' } });
-    setLive(`${L(item.title)}: ${t('status.pending')}`);
-  };
-
-  const addSkill = (e) => {
-    e.preventDefault();
+  // ---- skills ----------------------------------------------------------------------------------------------------
+  const addSkill = (event) => {
+    event.preventDefault();
     const name = skill.trim();
     if (!name) { setSkillError(t('form.required')); return; }
-    if (!state.skills.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
-      dispatch({ type: 'add', list: 'skills', item: { name } });
-    }
+    if (state.skills.length >= MAX_SKILLS) { setSkillError(t('prof.skills.max')); return; }
+    if (state.skills.some((s) => fold(s.name) === fold(name))) { setSkillError(t('prof.skills.duplicate')); return; }
+    dispatch({ type: 'add', list: 'skills', item: { name } });
     setSkill('');
     setSkillError('');
+    toast.success(t('prof.skills.added', { name }));
+  };
+  const removeSkill = (item) => {
+    dispatch({ type: 'remove', list: 'skills', id: item.id });
+    toast.info(t('prof.skills.removed', { name: item.name }));
   };
 
-  const entryActions = (list, item, locked) => (
+  // ---- verification (preview only: it changes the label locally and sends nothing) --------------------------------
+  const requestVerification = (entry) => {
+    dispatch({ type: 'update', list: 'experience', id: entry.id, patch: { status: 'pending' } });
+    dispatch({
+      type: 'notify',
+      item: { kind: 'verification', title: t('prof.verify.notifyTitle'), text: t('prof.verify.notifyText', { title: loc(entry.title, language) }), when: t('common.justNow'), href: '/profile#experience' },
+    });
+    toast.info(t('prof.verify.sent'));
+  };
+
+  // ---- credential ------------------------------------------------------------------------------------------------
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(SAMPLE_REFERENCE);
+      toast.success(t('prof.cred.copied'));
+    } catch (e) {
+      toast.error(t('prof.cred.copyFail'));
+    }
+  };
+
+  // ---- add / edit dialog (one FormDialog serves the profile card and all four lists) ------------------------------
+  const FIELDS = {
+    user: [
+      { name: 'name', label: t('form.name'), required: true, maxLength: 80, autoComplete: 'name' },
+      { name: 'headline', label: t('form.headline'), optional: true, maxLength: 90 },
+      { name: 'location', label: t('form.location'), optional: true, maxLength: 90 },
+      { name: 'about', label: t('form.about'), as: 'textarea', rows: 5, optional: true, maxLength: 600 },
+    ],
+    experience: [
+      { name: 'title', label: t('form.title'), required: true, maxLength: 90 },
+      { name: 'org', label: t('form.organization'), required: true, maxLength: 90 },
+      { name: 'period', label: t('form.period'), hint: t('form.periodHint'), optional: true, maxLength: 40 },
+      { name: 'description', label: t('form.description'), as: 'textarea', rows: 4, optional: true, maxLength: 400 },
+    ],
+    education: [
+      { name: 'school', label: t('form.school'), required: true, maxLength: 90 },
+      { name: 'degree', label: t('form.degree'), required: true, maxLength: 90 },
+      { name: 'period', label: t('form.period'), hint: t('form.periodHint'), optional: true, maxLength: 40 },
+    ],
+    portfolio: [
+      { name: 'title', label: t('form.title'), required: true, maxLength: 90 },
+      { name: 'description', label: t('form.description'), as: 'textarea', rows: 3, optional: true, maxLength: 300 },
+      { name: 'link', label: t('form.link'), hint: t('prof.portfolio.linkHint'), optional: true, type: 'url', inputMode: 'url', maxLength: 300, validate: (v) => (safeUrl(v) ? null : t('prof.portfolio.linkError')) },
+    ],
+    achievements: [
+      { name: 'title', label: t('form.title'), required: true, maxLength: 90 },
+      { name: 'year', label: t('form.year'), optional: true, maxLength: 4, inputMode: 'numeric' },
+    ],
+  };
+
+  const dialogProps = (() => {
+    if (!dialog) return null;
+    const { list, item } = dialog;
+    const fields = FIELDS[list];
+    if (list === 'user') {
+      return {
+        title: t('prof.edit'),
+        description: t('prof.editText'),
+        fields,
+        initial: { name: user.name, headline: loc(user.headline, language), location: user.location, about: loc(user.about, language) },
+      };
+    }
+    const verified = item && item.status === 'verified';
+    return {
+      title: item ? t(`prof.${list}.edit`) : t(`prof.${list}.add`),
+      description: item ? (verified ? t(`prof.${list}.editVerified`) : t(`prof.${list}.editText`)) : t(`prof.${list}.addText`),
+      fields,
+      initial: item ? Object.fromEntries(fields.map((f) => [f.name, loc(item[f.name], language)])) : {},
+    };
+  })();
+
+  const submitDialog = (values) => {
+    const { list, item } = dialog;
+    if (list === 'user') {
+      dispatch({ type: 'user', patch: values });
+      toast.success(t('common.saved'));
+      return;
+    }
+    const tracked = list === 'experience' || list === 'achievements'; // entries that carry a verification status
+    if (item) {
+      dispatch({ type: 'update', list, id: item.id, patch: tracked && item.status === 'verified' ? { ...values, status: 'self' } : values });
+      toast.success(t('prof.toast.updated'));
+    } else {
+      dispatch({ type: 'add', list, item: tracked ? { ...values, status: 'self' } : values });
+      toast.success(t('prof.toast.added'));
+    }
+  };
+
+  const confirmRemove = () => {
+    dispatch({ type: 'remove', list: removing.list, id: removing.item.id });
+    toast.info(t('prof.toast.removed'));
+    setRemoving(null);
+  };
+  const removingTitle = removing ? loc(removing.item.title || removing.item.school, language) : '';
+
+  const addButton = (list) => (
+    <Button variant="outline" size="sm" icon="plus" onClick={() => setDialog({ list })} aria-label={t(`prof.${list}.add`)}>{t('common.add')}</Button>
+  );
+
+  const rowActions = (list, item, title) => (
     <div className="row-actions">
-      {!locked && item.status === 'self' && (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestVerification(list, item)}>{t('prof.requestVerify')}</button>
-      )}
-      {!locked && (
-        <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t('common.edit')}: ${L(item.title || item.school)}`} onClick={() => setDlg({ kind: list, id: item.id })}>{t('common.edit')}</button>
-      )}
-      <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t('common.remove')}: ${L(item.title || item.school)}`} onClick={() => setRemoving({ list, id: item.id, title: L(item.title || item.school) })}>{t('common.remove')}</button>
+      <Button variant="ghost" size="sm" iconOnly icon="edit" onClick={() => setDialog({ list, item })} aria-label={`${t('common.edit')}: ${title}`} />
+      <Button variant="ghost" size="sm" iconOnly icon="trash" onClick={() => setRemoving({ list, item })} aria-label={`${t('common.remove')}: ${title}`} />
     </div>
   );
 
-  const addButton = (kind) => (
-    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDlg({ kind })}><Icon name="plus" />{t('common.add')}</button>
+  const emptyList = (list) => (
+    <div className="prof-empty">
+      <p>{t(`prof.${list}.empty`)}</p>
+      <Button variant="outline" size="sm" icon="plus" onClick={() => setDialog({ list })}>{t(`prof.${list}.add`)}</Button>
+    </div>
   );
 
   return (
-    <>
+    <div className="app-page">
       <PageHeader
-        title={t('app.nav.profile')}
-        actions={<button type="button" className="btn btn-primary" onClick={() => setDlg({ kind: 'profile' })}><Icon name="edit" />{t('prof.edit')}</button>}
+        title={t('prof.title')}
+        lead={t('prof.lead')}
+        actions={<Button icon="edit" onClick={() => setDialog({ list: 'user' })}>{t('prof.edit')}</Button>}
       />
-      <p className="visually-hidden" role="status" aria-live="polite">{live}</p>
 
-      <div className="prof-grid">
-        <div className="prof-side side-stack">
-          <section className="panel" id="photo" aria-label={t('prof.contact')}>
-            <Avatar name={state.user.name} src={state.photoUrl} size={96} />
-            <p className="prof-name">{state.user.name}</p>
-            <p className="prof-headline">{L(state.user.headline)}</p>
-            <ul className="prof-meta">
-              {state.user.location && <li>{state.user.location}</li>}
-              <li>{state.user.email}</li>
-            </ul>
-            <div className="photo-actions">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileRef.current && fileRef.current.click()}><Icon name="camera" />{t('prof.changePhoto')}</button>
-              <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhoto} />
-            </div>
-            <p className="photo-note">{t('prof.photoNote')}</p>
-            {photoError && <p className="form-error" role="alert">{photoError}</p>}
-          </section>
+      <p className="hint-box"><Icon name="info" />{t('prof.sampleNote')}</p>
 
-          <section className="panel" aria-labelledby="pc-h">
-            <h2 className="panel-title" id="pc-h">{t('dash.completion')}</h2>
-            <p className="stat-big">{completion.pct}<small>%</small></p>
-            <Progress value={completion.done} max={completion.total} label={t('dash.completion')} />
-            <p className="panel-note">{completion.done} / {completion.total} {t('dash.steps')}</p>
-          </section>
+      <section className="panel prof-hero" aria-label={t('prof.title')}>
+        <div className="prof-photo">
+          <Avatar name={user.name} src={photoUrl} size={104} />
+        </div>
+        <div>
+          <h2 className="prof-name">{user.name}</h2>
+          {loc(user.headline, language) ? <p className="prof-headline">{loc(user.headline, language)}</p> : null}
+          {user.location ? <p className="prof-meta"><Icon name="pin" />{user.location}</p> : null}
+          <div className="prof-photo-actions">
+            <input ref={fileInput} type="file" accept={PHOTO_TYPES.join(',')} onChange={onPhoto} hidden />
+            <Button variant="outline" size="sm" icon="camera" onClick={() => fileInput.current && fileInput.current.click()}>{photoUrl ? t('prof.photo.change') : t('prof.photo.add')}</Button>
+            {photoUrl ? <Button variant="ghost" size="sm" icon="trash" onClick={removePhoto}>{t('prof.photo.remove')}</Button> : null}
+          </div>
+          {photoError ? <p className="prof-photo-error" role="alert">{photoError}</p> : <p className="prof-photo-note">{t('prof.photo.hint')}</p>}
+        </div>
+        <div className="prof-ring">
+          <ProgressRing value={completion} size={92} label={t('prof.completionPct', { pct: completion })} />
+          <p><strong>{t('prof.completion')}</strong>{t('prof.completionSteps', { done, total: checklist.length })}</p>
+        </div>
+      </section>
+
+      <div className="split">
+        <div className="stack">
+          <Section
+            id="about"
+            title={t('prof.about.title')}
+            actions={<Button variant="outline" size="sm" icon="edit" onClick={() => setDialog({ list: 'user' })} aria-label={`${t('common.edit')}: ${t('prof.about.title')}`}>{t('common.edit')}</Button>}
+          >
+            {about ? <p className="prof-about">{about}</p> : (
+              <div className="prof-empty">
+                <p>{t('prof.about.empty')}</p>
+                <Button variant="outline" size="sm" icon="edit" onClick={() => setDialog({ list: 'user' })}>{t('prof.about.write')}</Button>
+              </div>
+            )}
+          </Section>
+
+          <Section id="experience" title={t('prof.experience.title')} lead={t('prof.experience.lead')} actions={addButton('experience')}>
+            {state.experience.length === 0 ? emptyList('experience') : (
+              <ul className="rows">
+                {state.experience.map((entry) => {
+                  const title = loc(entry.title, language);
+                  const meta = [loc(entry.org, language), entry.period].filter(Boolean).join(' · ');
+                  return (
+                    <li key={entry.id} className="row">
+                      <span className="icon-tile" aria-hidden="true"><Icon name={LIST_ICONS.experience} /></span>
+                      <div className="row-main">
+                        <div className="row-line">
+                          <p className="row-title">{title}</p>
+                          <StatusBadge status={entry.status} />
+                        </div>
+                        {meta ? <p className="row-meta">{meta}</p> : null}
+                        {entry.description ? <p className="row-text">{loc(entry.description, language)}</p> : null}
+                        {entry.status === 'self' ? (
+                          <div className="prof-verify">
+                            <Button variant="soft" size="sm" icon="shield-check" onClick={() => requestVerification(entry)}>{t('prof.verify.request')}</Button>
+                          </div>
+                        ) : null}
+                      </div>
+                      {rowActions('experience', entry, title)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+
+          <Section id="education" title={t('prof.education.title')} lead={t('prof.education.lead')} actions={addButton('education')}>
+            {state.education.length === 0 ? emptyList('education') : (
+              <ul className="rows">
+                {state.education.map((entry) => {
+                  const title = loc(entry.school, language);
+                  const meta = [loc(entry.degree, language), entry.period].filter(Boolean).join(' · ');
+                  return (
+                    <li key={entry.id} className="row">
+                      <span className="icon-tile" aria-hidden="true"><Icon name={LIST_ICONS.education} /></span>
+                      <div className="row-main">
+                        <p className="row-title">{title}</p>
+                        {meta ? <p className="row-meta">{meta}</p> : null}
+                      </div>
+                      {rowActions('education', entry, title)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+
+          <Section id="skills" title={t('prof.skills.title')} lead={t('prof.skills.lead')}>
+            <form className="prof-skill-form" onSubmit={addSkill} noValidate>
+              <Field
+                className="prof-skill-field"
+                label={t('form.skill')}
+                name="skill"
+                value={skill}
+                onChange={(e) => { setSkill(e.target.value); if (skillError) setSkillError(''); }}
+                error={skillError}
+                placeholder={t('prof.skills.placeholder')}
+                maxLength={30}
+                autoComplete="off"
+              />
+              <Button type="submit" icon="plus">{t('prof.skills.add')}</Button>
+            </form>
+            {state.skills.length === 0 ? <p className="text-muted">{t('prof.skills.empty')}</p> : (
+              <ul className="prof-skills">
+                {state.skills.map((item) => (
+                  <li key={item.id} className="prof-skill">
+                    <span>{item.name}</span>
+                    <button type="button" aria-label={t('prof.skills.remove', { name: item.name })} onClick={() => removeSkill(item)}><Icon name="close" /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section id="portfolio" title={t('prof.portfolio.title')} lead={t('prof.portfolio.lead')} actions={addButton('portfolio')}>
+            {state.portfolio.length === 0 ? emptyList('portfolio') : (
+              <ul className="rows">
+                {state.portfolio.map((item) => {
+                  const title = loc(item.title, language);
+                  const href = safeUrl(item.link);
+                  return (
+                    <li key={item.id} className="row">
+                      <span className="icon-tile" aria-hidden="true"><Icon name={LIST_ICONS.portfolio} /></span>
+                      <div className="row-main">
+                        <p className="row-title">{title}</p>
+                        {item.description ? <p className="row-text">{loc(item.description, language)}</p> : null}
+                        {href ? (
+                          <a className="prof-link" href={href} target="_blank" rel="noopener noreferrer">
+                            <Icon name="link" />{t('prof.portfolio.open')}: {new URL(href).hostname}
+                          </a>
+                        ) : null}
+                      </div>
+                      {rowActions('portfolio', item, title)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+
+          <Section id="achievements" title={t('prof.achievements.title')} lead={t('prof.achievements.lead')} actions={addButton('achievements')}>
+            {state.achievements.length === 0 ? emptyList('achievements') : (
+              <ul className="rows">
+                {state.achievements.map((item) => {
+                  const title = loc(item.title, language);
+                  return (
+                    <li key={item.id} className="row">
+                      <span className="icon-tile" aria-hidden="true"><Icon name={LIST_ICONS.achievements} /></span>
+                      <div className="row-main">
+                        <div className="row-line">
+                          <p className="row-title">{title}</p>
+                          <StatusBadge status={item.status} />
+                        </div>
+                        {item.year ? <p className="row-meta">{item.year}</p> : null}
+                      </div>
+                      {rowActions('achievements', item, title)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
         </div>
 
         <div className="stack">
-          <Section id="about" title={t('prof.about')} action={<button type="button" className="btn btn-ghost btn-sm" onClick={() => setDlg({ kind: 'profile' })}>{t('common.edit')}</button>}>
-            <p className="about-text">{L(state.user.about)}</p>
+          <Section id="checklist" title={t('prof.checklist.title')} lead={t('prof.completionSteps', { done, total: checklist.length })}>
+            <Progress value={done} max={checklist.length} label={t('prof.completionSteps', { done, total: checklist.length })} />
+            <ul className="checklist" style={{ marginTop: 16 }}>
+              {checklist.map((step) => (
+                <li key={step.id}>
+                  <Link href={step.href} className="check-row" data-done={step.done || undefined}>
+                    <span className="check-mark" aria-hidden="true"><Icon name="check" /></span>
+                    <span className="check-text">{t(step.label)}</span>
+                    {step.done ? <span className="visually-hidden">({t('status.done')})</span> : <Icon name="chevron-right" className="icon-go" />}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </Section>
 
-          <Section id="experience" title={t('prof.experience')} action={addButton('experience')}>
-            {state.experience.length === 0 ? <p className="empty">{t('prof.noExperience')}</p> : (
-              <ul className="rows">
-                {state.experience.map((x) => (
-                  <li key={x.id} className="row">
-                    <div className="row-main">
-                      <h3 className="row-title">{L(x.title)}</h3>
-                      <p className="row-meta">{[L(x.org), x.period].filter(Boolean).join(' · ')}</p>
-                      {x.description && <p className="row-text">{L(x.description)}</p>}
-                      {entryActions('experience', x, x.status !== 'self')}
-                    </div>
-                    <div className="row-side"><StatusBadge status={x.status} /></div>
+          <Section id="credentials" title={t('prof.cred.title')} lead={t('prof.cred.lead')}>
+            <div className="prof-stack">
+              <div>
+                <p className="form-label">{t('prof.cred.code')} <Badge tone="neutral">{t('common.sample')}</Badge></p>
+                <div className="prof-code-row">
+                  <p className="prof-code" translate="no">{SAMPLE_REFERENCE}</p>
+                  <Button variant="outline" size="sm" icon="copy" onClick={copyCode}>{t('prof.cred.copy')}</Button>
+                </div>
+              </div>
+              <p className="row-meta">{t('prof.cred.verified', { count: counts.verified })}</p>
+              <p className="prof-note"><Icon name="info" />{t('prof.cred.sample')}</p>
+              <Button href="/trust" variant="soft" block>{t('prof.cred.trust')}</Button>
+            </div>
+          </Section>
+
+          <Section id="visibility" title={t('prof.visibility.title')} lead={t('prof.visibility.lead')}>
+            <div className="prof-stack">
+              <ul className="prof-vis">
+                {[['publicProfile', 'prof.visibility.public'], ['showSelfDeclared', 'prof.visibility.self'], ['showEmail', 'prof.visibility.email']].map(([key, label]) => (
+                  <li key={key}>
+                    <span>{t(label)}</span>
+                    <Badge tone={state.prefs.privacy[key] ? 'verified' : 'neutral'} icon={state.prefs.privacy[key] ? 'check' : undefined}>
+                      {state.prefs.privacy[key] ? t('prof.visibility.on') : t('prof.visibility.off')}
+                    </Badge>
                   </li>
                 ))}
               </ul>
-            )}
-            <p className="locked-note">{t('prof.entryNote')} {t('prof.lockedNote')}</p>
-          </Section>
-
-          <Section id="education" title={t('prof.education')} action={addButton('education')}>
-            {state.education.length === 0 ? <p className="empty">{t('prof.noEducation')}</p> : (
-              <ul className="rows">
-                {state.education.map((e) => (
-                  <li key={e.id} className="row">
-                    <div className="row-main">
-                      <h3 className="row-title">{L(e.school)}</h3>
-                      <p className="row-meta">{[L(e.degree), e.period].filter(Boolean).join(' · ')}</p>
-                      {entryActions('education', e, false)}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          <Section id="skills" title={t('prof.skills')}>
-            {state.skills.length > 0 && (
-              <ul className="skill-list">
-                {state.skills.map((s) => (
-                  <li key={s.id} className="skill-chip">
-                    {s.name}
-                    <button type="button" aria-label={`${t('common.remove')}: ${s.name}`} onClick={() => dispatch({ type: 'remove', list: 'skills', id: s.id })}><Icon name="close" /></button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <form className="skill-add" onSubmit={addSkill} noValidate>
-              <TextField label={t('prof.addSkill')} name="skill" value={skill} onChange={(e) => { setSkill(e.target.value); setSkillError(''); }} error={skillError} />
-              <button type="submit" className="btn btn-secondary" style={{ alignSelf: 'end' }}>{t('common.add')}</button>
-            </form>
-            <p className="locked-note">{t('prof.skillsHint')}</p>
-          </Section>
-
-          <Section id="portfolio" title={t('prof.portfolio')} action={addButton('portfolio')}>
-            {state.portfolio.length === 0 ? <p className="empty">{t('prof.noPortfolio')}</p> : (
-              <ul className="rows">
-                {state.portfolio.map((p) => (
-                  <li key={p.id} className="row">
-                    <div className="row-main">
-                      <h3 className="row-title">{L(p.title)}</h3>
-                      {p.description && <p className="row-text">{L(p.description)}</p>}
-                      {isHttp(p.link) && (
-                        <p className="row-meta"><a className="text-link" href={p.link} target="_blank" rel="noopener noreferrer">{p.link}</a></p>
-                      )}
-                      {entryActions('portfolio', p, false)}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          <Section id="achievements" title={t('prof.achievements')} action={addButton('achievements')}>
-            {state.achievements.length === 0 ? <p className="empty">{t('prof.noAchievements')}</p> : (
-              <ul className="rows">
-                {state.achievements.map((a) => (
-                  <li key={a.id} className="row">
-                    <div className="row-main">
-                      <h3 className="row-title">{L(a.title)}</h3>
-                      {a.year && <p className="row-meta">{a.year}</p>}
-                      {entryActions('achievements', a, a.status !== 'self')}
-                    </div>
-                    <div className="row-side"><StatusBadge status={a.status} /></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          <Section id="credentials" title={t('prof.credentials')}>
-            {verified.length === 0 ? <p className="empty">{t('prof.noCredentials')}</p> : (
-              <ul className="rows">
-                {verified.map((v) => (
-                  <li key={v.id} className="row">
-                    <div className="row-main">
-                      <h3 className="row-title">{L(v.title)}</h3>
-                      <p className="row-meta">{[v.org && L(v.org), v.period || v.year].filter(Boolean).join(' · ')}</p>
-                      <p className="row-meta">{t('cred.ref')} {SAMPLE_REFERENCE}</p>
-                    </div>
-                    <div className="row-side"><StatusBadge status="verified" /></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="sample-note">{t('cred.sample')} {counts.verified} {t('dash.verifiedCount')}.</p>
+              <Link href="/settings?tab=privacy" className="link-arrow">{t('prof.visibility.manage')}<Icon name="arrow-right" /></Link>
+            </div>
           </Section>
         </div>
       </div>
 
-      <FormDialog
-        open={!!form}
-        onClose={() => setDlg(null)}
-        title={form ? form.title : ''}
-        fields={form ? form.fields : []}
-        initial={form ? form.initial : undefined}
-        submitLabel={form ? form.submitLabel : undefined}
-        onSubmit={form ? form.onSubmit : () => {}}
-      />
+      {dialogProps ? (
+        <FormDialog
+          open
+          onClose={() => setDialog(null)}
+          title={dialogProps.title}
+          description={dialogProps.description}
+          fields={dialogProps.fields}
+          initial={dialogProps.initial}
+          onSubmit={submitDialog}
+        />
+      ) : null}
 
-      <Dialog open={!!removing} onClose={() => setRemoving(null)} title={t('common.remove')}>
-        <div className="dialog-body"><p>{removing && removing.title}</p></div>
-        <div className="dialog-foot">
-          <button type="button" className="btn btn-secondary" data-autofocus onClick={() => setRemoving(null)}>{t('common.cancel')}</button>
-          <button type="button" className="btn btn-danger" onClick={() => { dispatch({ type: 'remove', list: removing.list, id: removing.id }); setRemoving(null); }}>{t('common.remove')}</button>
-        </div>
-      </Dialog>
-    </>
+      <Modal
+        open={Boolean(removing)}
+        onClose={() => setRemoving(null)}
+        role="alertdialog"
+        size="sm"
+        title={t('prof.remove.title')}
+        description={removing ? t('prof.remove.text', { title: removingTitle }) : undefined}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setRemoving(null)} data-autofocus>{t('common.cancel')}</Button>
+            <Button variant="danger" onClick={confirmRemove}>{t('prof.remove.confirm')}</Button>
+          </>
+        )}
+      />
+    </div>
   );
 }

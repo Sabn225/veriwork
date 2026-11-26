@@ -1,0 +1,40 @@
+/* =====================================================================
+   Language-aware typography and right-to-left support.
+   Loaded after globals/ui/layout. The selectors start with :lang()/[dir] so they win over single-class page rules.
+   Latin, Vietnamese and Cyrillic use Source Sans 3. Other scripts add a Noto face, fetched only when that language is chosen
+   (lib/LanguageContext.jsx and the script in app/layout.jsx).
+   ===================================================================== */
+:root:lang(ja) { --font: "Source Sans 3", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
+:root:lang(ko) { --font: "Source Sans 3", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+:root:lang(zh) { --font: "Source Sans 3", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+:root:lang(ar) { --font: "Source Sans 3", "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif; }
+:root:lang(hi) { --font: "Source Sans 3", "Noto Sans Devanagari", "Nirmala UI", sans-serif; }
+:root:lang(th) { --font: "Source Sans 3", "Noto Sans Thai", "Leelawadee UI", Thonburi, sans-serif; }
+
+/* The x-height correction in globals.css is tuned for Latin letters only. */
+:root:is(:lang(ja), :lang(ko), :lang(zh), :lang(ar), :lang(hi), :lang(th)) { font-size-adjust: none; }
+
+/* Tracking breaks Arabic joining and Devanagari/Thai clusters, and looks wrong on CJK. */
+:root:is(:lang(ja), :lang(ko), :lang(zh), :lang(ar), :lang(hi), :lang(th)) * { letter-spacing: 0 !important; }
+
+/* Scripts with marks above and below the line need more room than tight Latin headlines. */
+:root:is(:lang(vi), :lang(hi), :lang(th), :lang(ar)) :is(h1, h2, h3, .lp-hero-title, .lp-cta-title, .auth-title, .auth-panel-title, .page-title, .section-title) { line-height: 1.3; }
+:root:is(:lang(hi), :lang(th), :lang(ar)) body { line-height: 1.75; }
+:root:is(:lang(ja), :lang(zh)) :is(h1, h2, h3, .lp-hero-title, .auth-panel-title) { line-height: 1.32; line-break: strict; }
+:root:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* Long words in German, Russian and friends: a slightly smaller hero and automatic hyphens where the browser has them. */
+:root:is(:lang(de), :lang(ru), :lang(fr), :lang(es), :lang(pt), :lang(it), :lang(id), :lang(tr), :lang(hi), :lang(th), :lang(ar)) .lp-hero-title { font-size: clamp(2.125rem, 1.15rem + 3vw, 4rem); line-height: 1.2; }
+:root:is(:lang(de), :lang(ru)) :is(.lp-hero-title, .section-title, .auth-panel-title, .auth-title) { hyphens: auto; overflow-wrap: break-word; }
+
+/* ---------- Right to left ---------- */
+[dir="rtl"] .icon[data-flip] { transform: scaleX(-1); }
+[dir="rtl"] .link-arrow:hover .icon[data-flip] { transform: scaleX(-1) translateX(3px); }
+[dir="rtl"] .switch[aria-checked="true"]::after { transform: translateX(-18px); }
+[dir="rtl"] .switch::after { left: auto; right: 3px; }
+[dir="rtl"] select.control { background-position: 16px 50%, 22px 50%; }
+[dir="rtl"] .side[data-variant="desktop"] .side-link[aria-current="page"]::before { border-radius: 4px 0 0 4px; }
+[dir="rtl"] .fin-note { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+/* Addresses, numbers and codes keep their own reading direction inside a right-to-left form. */
+[dir="rtl"] :is(input[type="email"], input[type="url"], input[type="tel"], input[type="password"], input[data-ltr]) { unicode-bidi: plaintext; text-align: right; }
+.ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }

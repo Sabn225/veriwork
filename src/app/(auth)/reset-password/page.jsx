@@ -1,56 +1,42 @@
 'use client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useRef, useState } from 'react';
+import { Suspense, useState } from 'react';
+import Alert from '../../../components/ui/Alert';
+import Button from '../../../components/ui/Button';
+import Field from '../../../components/Field';
+import { AuthDone, AuthHeading, FormFailure, PreviewNote } from '../../../components/auth/AuthParts';
+import { PASSWORD_MIN } from '../../../components/auth/authErrors';
+import { useAuthForm } from '../../../components/auth/useAuthForm';
+import { resetPassword } from '../../../lib/auth';
 import { useLanguage } from '../../../lib/LanguageContext';
 import { usePageTitle } from '../../../lib/usePageTitle';
-import { resetPassword } from '../../../lib/auth';
-import TextField from '../../../components/Field';
-import { authErrorMessage } from '../../../components/auth/authErrors';
 
-// The reset link carries the token as /reset-password?token=…  Without one there is nothing to reset.
-function ResetForm() {
+// The emailed link carries the token as /reset-password?token=…  Without one there is nothing to reset.
+function ResetView() {
   usePageTitle('auth.resetTitle');
   const { t } = useLanguage();
   const token = useSearchParams().get('token') || '';
-  const formRef = useRef(null);
-  const [v, setV] = useState({ password: '', confirm: '' });
-  const [errors, setErrors] = useState({});
-  const [alert, setAlert] = useState('');
-  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const set = (k) => (e) => { setV({ ...v, [k]: e.target.value }); setErrors({ ...errors, [k]: '' }); };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    const next = {};
-    if (v.password.length < 8) next.password = t('err.passwordShort');
-    if (v.confirm !== v.password) next.confirm = t('err.passwordMatch');
-    setErrors(next);
-    if (Object.keys(next).length) {
-      setAlert(t('err.summary'));
-      requestAnimationFrame(() => formRef.current?.querySelector('[aria-invalid="true"]')?.focus());
-      return;
-    }
-    setAlert('');
-    setBusy(true);
-    try {
+  const form = useAuthForm({
+    initial: { password: '', confirm: '' },
+    validate: (v) => ({
+      ...(v.password.length >= PASSWORD_MIN ? {} : { password: t('err.passwordShort') }),
+      ...(!v.confirm ? { confirm: t('form.required') } : v.confirm !== v.password ? { confirm: t('err.passwordMatch') } : {}),
+    }),
+    onSubmit: async (v) => {
       await resetPassword({ token, password: v.password });
       setDone(true);
-    } catch (err) {
-      setAlert(authErrorMessage(err, t));
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
 
   if (!token) {
     return (
       <>
-        <h1 className="auth-title">{t('auth.resetTitle')}</h1>
+        <AuthHeading title={t('auth.resetTitle')} />
         <div className="auth-form">
-          <p className="form-alert" data-tone="error" role="alert">{t('auth.resetNoToken')}</p>
-          <Link className="btn btn-primary btn-lg" href="/forgot-password">{t('auth.requestNew')}</Link>
+          <Alert tone="warning">{t('auth.resetNoToken')}</Alert>
+          <Button href="/forgot-password" size="lg" block>{t('auth.requestNew')}</Button>
         </div>
       </>
     );
@@ -59,26 +45,37 @@ function ResetForm() {
   if (done) {
     return (
       <>
-        <h1 className="auth-title">{t('auth.resetTitle')}</h1>
-        <div className="auth-form">
-          <p className="form-alert" data-tone="success" role="status">{t('auth.resetDone')}</p>
-          <Link className="btn btn-primary btn-lg" href="/login">{t('auth.login')}</Link>
-        </div>
+        <AuthHeading title={t('auth.resetTitle')} />
+        <AuthDone>
+          <Alert tone="success">{t('auth.resetDone')}</Alert>
+          <Button href="/login" size="lg" block>{t('auth.loginSubmit')}</Button>
+        </AuthDone>
       </>
     );
   }
 
   return (
     <>
-      <h1 className="auth-title">{t('auth.resetTitle')}</h1>
-      <p className="auth-lead">{t('auth.resetLead')}</p>
-      <form className="auth-form" noValidate onSubmit={submit} ref={formRef}>
-        {alert && <p className="form-alert" data-tone="error" role="alert">{alert}</p>}
-        <TextField type="password" name="password" label={t('auth.newPassword')} value={v.password} onChange={set('password')} error={errors.password} hint={t('auth.passwordHint')} required autoComplete="new-password" />
-        <TextField type="password" name="confirm" label={t('auth.confirmPassword')} value={v.confirm} onChange={set('confirm')} error={errors.confirm} required autoComplete="new-password" />
-        <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>{busy ? t('auth.wait') : t('auth.resetSubmit')}</button>
+      <AuthHeading title={t('auth.resetTitle')} lead={t('auth.resetLead')} />
+      <form className="auth-form" noValidate onSubmit={form.submit}>
+        <FormFailure
+          failure={form.failure}
+          action={form.failure && form.failure.code === 'INVALID_TOKEN' ? <Link className="text-link" href="/forgot-password">{t('auth.requestNew')}</Link> : null}
+        />
+        <Field
+          type="password" name="password" size="lg" icon="lock" label={t('auth.newPassword')} hint={t('auth.passwordHint')} strength
+          value={form.values.password} onChange={form.change('password')} error={form.errors.password}
+          required autoComplete="new-password"
+        />
+        <Field
+          type="password" name="confirm" size="lg" icon="lock" label={t('auth.confirmPassword')}
+          value={form.values.confirm} onChange={form.change('confirm')} error={form.errors.confirm}
+          required autoComplete="new-password"
+        />
+        <Button type="submit" size="lg" block loading={form.busy}>{form.busy ? t('auth.wait') : t('auth.resetSubmit')}</Button>
       </form>
-      <p className="auth-alt"><Link href="/login">{t('auth.backToLogin')}</Link></p>
+      <PreviewNote />
+      <p className="auth-alt"><Link className="text-link" href="/login">{t('auth.backToLogin')}</Link></p>
     </>
   );
 }
@@ -86,7 +83,7 @@ function ResetForm() {
 export default function ResetPasswordPage() {
   return (
     <Suspense fallback={null}>
-      <ResetForm />
+      <ResetView />
     </Suspense>
   );
 }

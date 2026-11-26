@@ -5,7 +5,7 @@
 // Text that can be bilingual is stored as { en, vi }; text a user types is stored as a plain string.
 export const loc = (v, lang) => (typeof v === 'string' ? v : (v && (v[lang] || v.en)) || '');
 
-export const SAMPLE_REFERENCE = 'VW-0000-0000';
+export const SAMPLE_REFERENCE = 'WC-0000-0000';
 
 export const INITIAL_STATE = {
   photoUrl: '',
@@ -172,5 +172,33 @@ export const TRUST_FACTORS = [
     text: { en: 'A reference ID and QR code that open your full profile.', vi: 'Mã tham chiếu và mã QR mở toàn bộ hồ sơ của bạn.' },
     action: { en: 'Nothing to do.', vi: 'Không cần làm gì thêm.' },
     href: '/profile#credentials',
+  },
+];
+
+// Sample notifications for the bell in the header. `read` is the starting state; the list lives in AppState and resets on reload.
+export const NOTIFICATIONS = [
+  {
+    id: 'n1', kind: 'verification', read: false, href: '/profile#experience',
+    title: { en: 'Entry verified', vi: 'Mục đã được xác minh' },
+    text: { en: '“12-article SEO blog series” now carries the Verified label.', vi: 'Mục “Loạt 12 bài blog chuẩn SEO” đã có nhãn Đã xác minh.' },
+    when: { en: '2 days ago', vi: '2 ngày trước' },
+  },
+  {
+    id: 'n2', kind: 'application', read: false, href: '/projects',
+    title: { en: 'Application in review', vi: 'Đơn ứng tuyển đang được xem xét' },
+    text: { en: '“Short-form video scripts for a coffee shop” is being reviewed.', vi: '“Kịch bản video ngắn cho một quán cà phê” đang được xem xét.' },
+    when: { en: '1 week ago', vi: '1 tuần trước' },
+  },
+  {
+    id: 'n3', kind: 'match', read: false, href: '/projects?category=writing',
+    title: { en: 'Projects that fit your skills', vi: 'Dự án phù hợp với kỹ năng của bạn' },
+    text: { en: 'Two sample listings match Copywriting and SEO.', vi: 'Hai dự án mẫu khớp với Copywriting và SEO.' },
+    when: { en: '1 week ago', vi: '1 tuần trước' },
+  },
+  {
+    id: 'n4', kind: 'tip', read: true, href: '/profile',
+    title: { en: 'Add a profile photo', vi: 'Thêm ảnh đại diện' },
+    text: { en: 'A photo helps people recognise your profile.', vi: 'Ảnh giúp mọi người nhận ra hồ sơ của bạn.' },
+    when: { en: '2 weeks ago', vi: '2 tuần trước' },
   },
 ];

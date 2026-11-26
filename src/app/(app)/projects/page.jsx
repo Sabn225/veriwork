@@ -1,253 +1,369 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
+import './projects.css';
+import Badge from '../../../components/ui/Badge';
+import Button from '../../../components/ui/Button';
+import EmptyState from '../../../components/ui/EmptyState';
+import Modal from '../../../components/ui/Modal';
+import { SkeletonCard } from '../../../components/ui/Skeleton';
+import Tabs from '../../../components/ui/Tabs';
+import { panelId, tabId } from '../../../components/ui/Tabs';
+import { useToast } from '../../../components/ui/Toast';
+import Field from '../../../components/Field';
+import { Icon, PageHeader, StatusBadge, fold, formatDate } from '../../../components/app/Common';
+import { todayISO, useApp } from '../../../components/app/AppState';
+import { CATEGORY_ICONS, budgetLabel, budgetMid, matchedSkills } from '../../../components/app/projectUtils';
+import { useUrlParams } from '../../../components/app/useUrlParams';
 import { useLanguage } from '../../../lib/LanguageContext';
-import { usePageTitle } from '../../../lib/usePageTitle';
-import { SAMPLE_PROJECTS, PROJECT_CATEGORIES } from '../../../lib/sampleProjects';
 import { loc } from '../../../lib/sampleApp';
-import { useApp, todayISO } from '../../../components/app/AppState';
-import { Icon, PageHeader, StatusBadge, formatDate, fold } from '../../../components/app/Common';
-import Dialog from '../../../components/app/Dialog';
-import Tabs, { panelId, tabId } from '../../../components/app/Tabs';
-import TextField from '../../../components/Field';
+import { PROJECT_CATEGORIES, SAMPLE_PROJECTS } from '../../../lib/sampleProjects';
+import { usePageTitle } from '../../../lib/usePageTitle';
 
-const TAB_IDS = ['discover', 'saved', 'applications'];
-const WITHDRAWABLE = ['submitted', 'review', 'shortlisted'];
-const budgetText = (b) => `$${b.min}–$${b.max}`;
+const TABS = ['browse', 'saved', 'applications'];
+const SORTS = ['match', 'budgetHigh', 'budgetLow', 'title'];
 
-function useProjectHelpers() {
-  const { state } = useApp();
-  const mine = useMemo(() => new Set(state.skills.map((s) => fold(s.name))), [state.skills]);
-  return {
-    isMine: (skill) => mine.has(fold(skill)),
-    matchCount: (p) => p.skills.filter((s) => mine.has(fold(s))).length,
-    activeApplication: (id) => state.applications.find((a) => a.projectId === id && a.status !== 'withdrawn'),
-  };
-}
-
-// Details drawer: the project, how well it matches the profile, and the apply form.
-// The body is mounted only while the drawer is open, so the cover note always starts empty.
-function DrawerBody({ project, onClose }) {
-  const { t, language } = useLanguage();
-  const { state, dispatch } = useApp();
-  const { isMine, matchCount, activeApplication } = useProjectHelpers();
-  const [note, setNote] = useState('');
-  const [error, setError] = useState('');
-  const [justApplied, setJustApplied] = useState(false);
-  const doneRef = useRef(null);
-
-  const app = activeApplication(project.id);
-  const saved = state.saved.includes(project.id);
-  const match = matchCount(project);
-  const formId = `apply-${project.id}`;
-
-  // The submit button disappears after applying, so move focus to the confirmation instead of losing it.
-  useEffect(() => { if (justApplied && doneRef.current) doneRef.current.focus(); }, [justApplied]);
-
-  const submit = (e) => {
-    e.preventDefault();
-    if (!note.trim()) { setError(t('form.required')); return; }
-    dispatch({ type: 'apply', projectId: project.id, when: todayISO(), note: note.trim() });
-    setJustApplied(true);
-  };
-
+export default function ProjectsPage() {
   return (
-    <>
-      <div className="dialog-body">
-        <div className="detail-head">
-          <p className="row-meta">{t(`cat.${project.category}`)} · {loc(project.duration, language)}</p>
-          <p className="budget">{budgetText(project.budget)}<small>{project.budget.unit === 'hour' ? t('projects.hourly') : t('projects.fixed')}</small></p>
-        </div>
-
-        <div className="detail-block">
-          <h3>{t('pj.about')}</h3>
-          <p>{loc(project.summary, language)}</p>
-          <p style={{ marginTop: 8 }}>{loc(project.detail, language)}</p>
-        </div>
-
-        <div className="detail-block">
-          <h3>{t('pj.skillsNeeded')}</h3>
-          <ul className="tags">
-            {project.skills.map((s) => <li key={s} className={`tag${isMine(s) ? ' tag-match' : ''}`}>{s}</li>)}
-          </ul>
-          {match > 0 && <p className="match-note">{match} {match === 1 ? t('pj.skillMatch') : t('pj.skillsMatch')}</p>}
-        </div>
-
-        <div className="detail-block">
-          {app ? (
-            <>
-              <h3>{t('pj.applied')}</h3>
-              <p><StatusBadge status={app.status} /> {t('pj.appliedOn')} {formatDate(app.when, language)}</p>
-              {justApplied && <p className="form-alert" data-tone="success" role="status" tabIndex={-1} ref={doneRef} style={{ marginTop: 12 }}>{t('pj.submitted')}</p>}
-            </>
-          ) : (
-            <form id={formId} noValidate onSubmit={submit}>
-              <TextField
-                as="textarea" rows={5} name="note" label={t('pj.coverNote')} hint={t('pj.coverHint')} required
-                value={note} onChange={(e) => { setNote(e.target.value); setError(''); }} error={error}
-              />
-            </form>
-          )}
-        </div>
-      </div>
-
-      <div className="dialog-foot">
-        <button type="button" className="btn btn-secondary btn-save" style={{ marginRight: 'auto' }} aria-pressed={saved} onClick={() => dispatch({ type: 'toggleSaved', id: project.id })}>
-          <Icon name="bookmark" />{t('pj.save')}
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={onClose}>{t('nav.close')}</button>
-        {!app && <button type="submit" form={formId} className="btn btn-primary">{t('pj.submit')}</button>}
-      </div>
-    </>
+    <Suspense fallback={<ProjectsSkeleton />}>
+      <ProjectsView />
+    </Suspense>
   );
 }
 
-export default function ProjectsPage() {
-  usePageTitle('app.nav.projects');
+function ProjectsSkeleton() {
+  const { t } = useLanguage();
+  return (
+    <div className="app-page" aria-busy="true" aria-label={t('pj.loading')}>
+      <PageHeader title={t('pj.title')} lead={t('pj.lead')} />
+      <div className="pj-grid">
+        <SkeletonCard lines={3} />
+        <SkeletonCard lines={3} />
+        <SkeletonCard lines={3} />
+      </div>
+    </div>
+  );
+}
+
+function ProjectsView() {
   const { t, language } = useLanguage();
+  usePageTitle('app.nav.projects');
+  const toast = useToast();
   const { state, dispatch } = useApp();
-  const { isMine, matchCount, activeApplication } = useProjectHelpers();
+  const [params, setParams] = useUrlParams();
 
-  const [tab, setTab] = useState('discover');
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('all');
-  const [openId, setOpenId] = useState(null);
+  // Committed filters live in the URL; only the text box keeps a local draft so typing stays instant.
+  const urlQuery = params.get('q') || '';
+  const category = PROJECT_CATEGORIES.includes(params.get('category')) ? params.get('category') : '';
+  const sort = SORTS.includes(params.get('sort')) ? params.get('sort') : 'match';
+  const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'browse';
+  const openId = params.get('project');
 
-  // Deep links: /projects?project=p3 opens that project, /projects#applications opens that tab.
-  useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('project');
-    if (id && SAMPLE_PROJECTS.some((p) => p.id === id)) setOpenId(id);
-    const hash = window.location.hash.slice(1);
-    if (TAB_IDS.includes(hash)) setTab(hash);
-  }, []);
-
-  const changeTab = (id) => {
-    setTab(id);
-    try { window.history.replaceState(null, '', `#${id}`); } catch (e) { /* ignore */ }
+  const [draft, setDraft] = useState(urlQuery);
+  const [seenQuery, setSeenQuery] = useState(urlQuery);
+  if (urlQuery !== seenQuery) { // the URL changed: follow it, unless it is just our own debounced write coming back
+    setSeenQuery(urlQuery);
+    if (urlQuery !== draft.trim()) setDraft(urlQuery);
+  }
+  const debounce = useRef(null);
+  const onSearch = (event) => {
+    const value = event.target.value;
+    setDraft(value);
+    clearTimeout(debounce.current);
+    debounce.current = setTimeout(() => setParams({ q: value.trim() }), 250);
   };
 
-  const discover = useMemo(() => {
-    const q = fold(query.trim());
-    return SAMPLE_PROJECTS
-      .filter((p) => {
-        if (category !== 'all' && p.category !== category) return false;
-        if (!q) return true;
-        return fold([loc(p.title, language), loc(p.summary, language), ...p.skills].join(' ')).includes(q);
-      })
-      .map((p) => ({ p, m: matchCount(p) }))
-      .sort((a, b) => b.m - a.m)
-      .map((x) => x.p);
-    // matchCount depends on the profile skills
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, category, language, state.skills]);
+  const [withdrawing, setWithdrawing] = useState(null);
 
-  const savedProjects = state.saved.map((id) => SAMPLE_PROJECTS.find((p) => p.id === id)).filter(Boolean);
-  const applications = state.applications.map((a) => ({ a, p: SAMPLE_PROJECTS.find((p) => p.id === a.projectId) })).filter((x) => x.p);
-  const openProject = SAMPLE_PROJECTS.find((p) => p.id === openId) || null;
+  const activeApplication = (projectId) => state.applications.find((a) => a.projectId === projectId && a.status !== 'withdrawn');
+  const isSaved = (id) => state.saved.includes(id);
 
+  const terms = fold(draft).split(/\s+/).filter(Boolean);
+  const rows = SAMPLE_PROJECTS
+    .map((project) => ({ project, match: matchedSkills(project, state.skills) }))
+    .filter(({ project }) => {
+      if (category && project.category !== category) return false;
+      if (tab === 'saved' && !isSaved(project.id)) return false;
+      if (!terms.length) return true;
+      const haystack = fold([
+        loc(project.title, language), loc(project.summary, language), loc(project.detail, language),
+        project.skills.join(' '), t(`pj.category.${project.category}`),
+      ].join(' '));
+      return terms.every((term) => haystack.includes(term));
+    });
+  rows.sort((a, b) => {
+    if (sort === 'budgetHigh') return budgetMid(b.project) - budgetMid(a.project);
+    if (sort === 'budgetLow') return budgetMid(a.project) - budgetMid(b.project);
+    if (sort === 'title') return loc(a.project.title, language).localeCompare(loc(b.project.title, language), language);
+    return b.match.length - a.match.length;
+  });
+
+  const filtered = Boolean(category || terms.length);
+  const clearFilters = () => { clearTimeout(debounce.current); setDraft(''); setParams({ q: '', category: '' }); };
+
+  const toggleSave = (project) => {
+    const saved = isSaved(project.id);
+    dispatch({ type: 'toggleSaved', id: project.id });
+    toast.info(saved ? t('pj.toast.unsaved') : t('pj.toast.saved'));
+  };
+
+  const applyTo = (project, note) => {
+    dispatch({ type: 'apply', projectId: project.id, when: todayISO(), note });
+    dispatch({ type: 'notify', item: { kind: 'application', title: t('pj.notify.title'), text: t('pj.notify.text', { title: loc(project.title, language) }), when: t('common.justNow'), href: '/projects?tab=applications' } });
+    toast.success(t('pj.toast.applied'));
+  };
+
+  const withdraw = () => {
+    dispatch({ type: 'withdraw', id: withdrawing.id });
+    toast.info(t('pj.toast.withdrawn'));
+    setWithdrawing(null);
+  };
+
+  const openProject = SAMPLE_PROJECTS.find((p) => p.id === openId);
+  const openDetails = (project) => setParams({ project: project.id });
+  const closeDetails = () => setParams({ project: '' });
+
+  const savedCount = state.saved.length;
+  const applicationCount = state.applications.length;
   const tabs = [
-    { id: 'discover', label: t('pj.tab.discover') },
-    { id: 'saved', label: t('pj.tab.saved'), count: savedProjects.length },
-    { id: 'applications', label: t('pj.tab.applications'), count: applications.length },
+    { id: 'browse', label: t('pj.tab.browse'), icon: 'search' },
+    { id: 'saved', label: t('pj.tab.saved'), icon: 'bookmark', count: savedCount },
+    { id: 'applications', label: t('pj.tab.applications'), icon: 'send', count: applicationCount },
   ];
 
-  const ProjectRow = ({ p }) => {
-    const saved = state.saved.includes(p.id);
-    const app = activeApplication(p.id);
-    const match = matchCount(p);
-    const title = loc(p.title, language);
-    return (
-      <li className="row">
-        <div className="row-main">
-          <h2 className="row-title">{title}</h2>
-          <p className="row-meta">{t(`cat.${p.category}`)} · {loc(p.duration, language)}</p>
-          <p className="row-text">{loc(p.summary, language)}</p>
-          <ul className="tags">{p.skills.map((s) => <li key={s} className={`tag${isMine(s) ? ' tag-match' : ''}`}>{s}</li>)}</ul>
-          {match > 0 && <p className="match-note">{match} {match === 1 ? t('pj.skillMatch') : t('pj.skillsMatch')}</p>}
-          <div className="row-actions">
-            <button type="button" className="btn btn-secondary btn-sm" aria-label={`${t('pj.details')}: ${title}`} onClick={() => setOpenId(p.id)}>{t('pj.details')}</button>
-            <button type="button" className="btn btn-secondary btn-sm btn-save" aria-pressed={saved} aria-label={`${t('pj.save')}: ${title}`} onClick={() => dispatch({ type: 'toggleSaved', id: p.id })}>
-              <Icon name="bookmark" />{t('pj.save')}
-            </button>
-          </div>
-        </div>
-        <div className="row-side">
-          <p className="budget">{budgetText(p.budget)}<small>{p.budget.unit === 'hour' ? t('projects.hourly') : t('projects.fixed')}</small></p>
-          {app && <StatusBadge status={app.status} />}
-        </div>
-      </li>
-    );
-  };
-
-  const panelProps = (id) => ({ role: 'tabpanel', id: panelId('pj', id), 'aria-labelledby': tabId('pj', id), tabIndex: 0 });
-
   return (
-    <>
+    <div className="app-page">
       <PageHeader title={t('pj.title')} lead={t('pj.lead')} />
-      <Tabs idPrefix="pj" label={t('pj.title')} tabs={tabs} value={tab} onChange={changeTab} />
 
-      {tab === 'discover' && (
-        <div {...panelProps('discover')}>
-          <form className="pj-toolbar" role="search" onSubmit={(e) => e.preventDefault()}>
-            <div className="field">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-              <label className="visually-hidden" htmlFor="pj-search">{t('projects.searchLabel')}</label>
-              <input id="pj-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('projects.search')} autoComplete="off" />
+      <p className="hint-box"><Icon name="info" />{t('pj.sampleNote')}</p>
+
+      <Tabs idPrefix="pj" label={t('pj.views')} tabs={tabs} value={tab} onChange={(id) => setParams({ tab: id === 'browse' ? '' : id })} variant="pill" />
+
+      <div role="tabpanel" id={panelId('pj', tab)} aria-labelledby={tabId('pj', tab)} tabIndex={-1} className="stack">
+        {tab !== 'applications' && (
+          <div className="pj-toolbar">
+            <div className="search-field pj-search">
+              <Icon name="search" />
+              <input type="search" value={draft} onChange={onSearch} placeholder={t('pj.searchPlaceholder')} aria-label={t('pj.search')} autoComplete="off" />
             </div>
-            <div className="chips" role="group" aria-label={t('projects.category')}>
-              {['all', ...PROJECT_CATEGORIES].map((c) => (
-                <button key={c} type="button" className="chip" aria-pressed={category === c} onClick={() => setCategory(c)}>{t(`cat.${c}`)}</button>
+            <label className="pj-sort">
+              <span>{t('pj.sort')}</span>
+              <select className="control control-sm" value={sort} onChange={(e) => setParams({ sort: e.target.value === 'match' ? '' : e.target.value })}>
+                {SORTS.map((id) => <option key={id} value={id}>{t(`pj.sort.${id}`)}</option>)}
+              </select>
+            </label>
+            <div className="chips pj-chips" role="group" aria-label={t('pj.categories')}>
+              <button type="button" className="chip" aria-pressed={!category} onClick={() => setParams({ category: '' })}>{t('pj.category.all')}</button>
+              {PROJECT_CATEGORIES.map((id) => (
+                <button key={id} type="button" className="chip" aria-pressed={category === id} onClick={() => setParams({ category: category === id ? '' : id })}>
+                  <Icon name={CATEGORY_ICONS[id]} />{t(`pj.category.${id}`)}
+                </button>
               ))}
             </div>
-          </form>
-          <p className="pj-count" aria-live="polite">{discover.length} {t('projects.count')}</p>
-          {discover.length === 0 ? (
-            <div className="empty">
-              <p>{t('projects.empty')}</p>
-              <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={() => { setQuery(''); setCategory('all'); }}>{t('projects.clear')}</button>
-            </div>
-          ) : (
-            <ul className="rows">{discover.map((p) => <ProjectRow key={p.id} p={p} />)}</ul>
-          )}
-          <p className="sample-note">{t('projects.sample')}</p>
-        </div>
-      )}
+          </div>
+        )}
 
-      {tab === 'saved' && (
-        <div {...panelProps('saved')} style={{ marginTop: 20 }}>
-          {savedProjects.length === 0 ? <p className="empty">{t('pj.noSaved')}</p> : <ul className="rows">{savedProjects.map((p) => <ProjectRow key={p.id} p={p} />)}</ul>}
-        </div>
-      )}
-
-      {tab === 'applications' && (
-        <div {...panelProps('applications')} style={{ marginTop: 20 }}>
-          {applications.length === 0 ? <p className="empty">{t('pj.noApps')}</p> : (
-            <ul className="rows">
-              {applications.map(({ a, p }) => {
-                const title = loc(p.title, language);
-                return (
-                  <li key={a.id} className="row">
-                    <div className="row-main">
-                      <h2 className="row-title">{title}</h2>
-                      <p className="row-meta">{t('pj.appliedOn')} {formatDate(a.when, language)}</p>
-                      <div className="row-actions">
-                        <button type="button" className="btn btn-secondary btn-sm" aria-label={`${t('pj.viewProject')}: ${title}`} onClick={() => setOpenId(p.id)}>{t('pj.viewProject')}</button>
-                        {WITHDRAWABLE.includes(a.status) && (
-                          <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t('pj.withdraw')}: ${title}`} onClick={() => dispatch({ type: 'withdraw', id: a.id })}>{t('pj.withdraw')}</button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="row-side"><StatusBadge status={a.status} /></div>
+        {tab === 'applications' ? (
+          <ApplicationList
+            applications={state.applications}
+            onOpen={openDetails}
+            onWithdraw={setWithdrawing}
+            empty={(
+              <EmptyState as="h2" icon="send" title={t('pj.emptyApps.title')} text={t('pj.emptyApps.text')} actions={<Button onClick={() => setParams({ tab: '' })}>{t('pj.browse')}</Button>} />
+            )}
+          />
+        ) : (
+          <>
+            <p className="pj-count" role="status">{t('pj.results', { count: rows.length })}</p>
+            {rows.length === 0 ? (
+              tab === 'saved' && !filtered ? (
+                <EmptyState as="h2" icon="bookmark" title={t('pj.emptySaved.title')} text={t('pj.emptySaved.text')} actions={<Button onClick={() => setParams({ tab: '' })}>{t('pj.browse')}</Button>} />
+              ) : (
+                <EmptyState as="h2" icon="search" title={t('pj.empty.title')} text={t('pj.empty.text')} actions={<Button variant="outline" onClick={clearFilters}>{t('pj.clear')}</Button>} />
+              )
+            ) : (
+              <ul className="pj-grid">
+                {rows.map(({ project, match }) => (
+                  <li key={project.id}>
+                    <ProjectCard
+                      project={project}
+                      match={match}
+                      saved={isSaved(project.id)}
+                      applied={Boolean(activeApplication(project.id))}
+                      onSave={() => toggleSave(project)}
+                      onDetails={() => openDetails(project)}
+                    />
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      {openId && !openProject ? <p className="hint-box"><Icon name="info" />{t('pj.notFound')}</p> : null}
+      {openProject ? (
+        <ProjectDialog
+          project={openProject}
+          match={matchedSkills(openProject, state.skills)}
+          application={activeApplication(openProject.id)}
+          onClose={closeDetails}
+          onApply={(note) => applyTo(openProject, note)}
+          onWithdraw={setWithdrawing}
+        />
+      ) : null}
+
+      <Modal
+        open={Boolean(withdrawing)}
+        onClose={() => setWithdrawing(null)}
+        role="alertdialog"
+        size="sm"
+        title={t('pj.withdrawTitle')}
+        description={t('pj.withdrawText')}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setWithdrawing(null)} data-autofocus>{t('common.cancel')}</Button>
+            <Button variant="danger" onClick={withdraw}>{t('pj.withdraw')}</Button>
+          </>
+        )}
+      />
+    </div>
+  );
+}
+
+function ProjectCard({ project, match, saved, applied, onSave, onDetails }) {
+  const { t, language } = useLanguage();
+  const title = loc(project.title, language);
+  return (
+    <article className="pj-card">
+      <div className="pj-card-top">
+        <span className="icon-tile" aria-hidden="true"><Icon name={CATEGORY_ICONS[project.category]} /></span>
+        <div className="pj-card-kind">
+          <span className="pj-card-cat">{t(`pj.category.${project.category}`)}</span>
+          <span className="pj-card-pricing">{project.budget.unit === 'hour' ? t('pj.hourly') : t('pj.fixedPrice')}</span>
+        </div>
+        <button
+          type="button"
+          className="icon-btn icon-btn-sm pj-save"
+          aria-pressed={saved}
+          aria-label={`${saved ? t('pj.unsave') : t('pj.save')}: ${title}`}
+          onClick={onSave}
+        >
+          <Icon name="bookmark" filled={saved} />
+        </button>
+      </div>
+      <h2 className="pj-card-title">{title}</h2>
+      <p className="pj-card-summary">{loc(project.summary, language)}</p>
+      <div className="tags">
+        {project.skills.map((skill) => (
+          <span key={skill} className={`tag${match.includes(skill) ? ' tag-match' : ''}`}>{skill}</span>
+        ))}
+      </div>
+      {match.length > 0 ? (
+        <p className="pj-match"><Icon name="sparkles" />{match.length === 1 ? t('pj.matchOne') : t('pj.matchCount', { count: match.length })}</p>
+      ) : null}
+      <div className="pj-card-foot">
+        <div className="pj-card-facts">
+          <span className="pj-budget">{budgetLabel(project, t)}</span>
+          <span className="pj-duration"><Icon name="clock" />{loc(project.duration, language)}</span>
+        </div>
+        <div className="pj-card-actions">
+          <Button variant="outline" size="sm" onClick={onDetails} aria-label={`${t('pj.details')}: ${title}`}>{t('pj.details')}</Button>
+          {applied ? <Badge tone="verified" icon="check">{t('pj.applied')}</Badge> : (
+            <Button size="sm" onClick={onDetails} aria-label={`${t('pj.apply')}: ${title}`}>{t('pj.apply')}</Button>
           )}
         </div>
-      )}
+      </div>
+    </article>
+  );
+}
 
-      <Dialog open={!!openProject} onClose={() => setOpenId(null)} title={openProject ? loc(openProject.title, language) : ''} variant="drawer">
-        {openProject && <DrawerBody key={openProject.id} project={openProject} onClose={() => setOpenId(null)} />}
-      </Dialog>
-    </>
+function ApplicationList({ applications, onOpen, onWithdraw, empty }) {
+  const { t, language } = useLanguage();
+  if (applications.length === 0) return empty;
+  return (
+    <section className="panel" aria-label={t('pj.tab.applications')}>
+      <ul className="rows">
+        {applications.map((application) => {
+          const project = SAMPLE_PROJECTS.find((p) => p.id === application.projectId);
+          if (!project) return null;
+          const title = loc(project.title, language);
+          return (
+            <li key={application.id} className="row" data-muted={application.status === 'withdrawn' || undefined}>
+              <span className="icon-tile" aria-hidden="true"><Icon name={CATEGORY_ICONS[project.category]} /></span>
+              <div className="row-main">
+                <div className="row-line">
+                  <p className="row-title">{title}</p>
+                  <StatusBadge status={application.status} />
+                </div>
+                <p className="row-meta">{t(`pj.category.${project.category}`)} · {budgetLabel(project, t)} · {t('pj.appliedOn', { date: formatDate(application.when, language) })}</p>
+                {application.note ? <p className="row-text">“{application.note}”</p> : null}
+              </div>
+              <div className="row-actions">
+                <Button variant="outline" size="sm" onClick={() => onOpen(project)} aria-label={`${t('pj.details')}: ${title}`}>{t('pj.details')}</Button>
+                {application.status !== 'withdrawn' ? (
+                  <Button variant="ghost" size="sm" onClick={() => onWithdraw(application)} aria-label={`${t('pj.withdraw')}: ${title}`}>{t('pj.withdraw')}</Button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// Mounted only while open, so the note field starts empty every time.
+function ProjectDialog({ project, match, application, onClose, onApply, onWithdraw }) {
+  const { t, language } = useLanguage();
+  const [note, setNote] = useState('');
+  const submit = (event) => {
+    event.preventDefault();
+    onApply(note.trim());
+    onClose();
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={loc(project.title, language)}
+      description={`${t(`pj.category.${project.category}`)} · ${project.budget.unit === 'hour' ? t('pj.hourly') : t('pj.fixedPrice')}`}
+      onSubmit={application ? undefined : submit}
+      footer={(
+        <>
+          <Button variant="ghost" onClick={onClose}>{t('ui.close')}</Button>
+          {application ? (
+            <Button variant="danger-outline" onClick={() => { onClose(); onWithdraw(application); }}>{t('pj.withdraw')}</Button>
+          ) : (
+            <Button type="submit" icon="send">{t('pj.send')}</Button>
+          )}
+        </>
+      )}
+    >
+      <div className="stack-sm">
+        <dl className="pj-facts">
+          <div><dt>{t('pj.budget')}</dt><dd>{budgetLabel(project, t)}</dd></div>
+          <div><dt>{t('pj.duration')}</dt><dd>{loc(project.duration, language)}</dd></div>
+        </dl>
+        <div>
+          <h3 className="pj-dialog-h">{t('pj.about')}</h3>
+          <p className="pj-dialog-text">{loc(project.summary, language)} {loc(project.detail, language)}</p>
+        </div>
+        <div>
+          <h3 className="pj-dialog-h">{t('pj.skills')}</h3>
+          <div className="tags">
+            {project.skills.map((skill) => <span key={skill} className={`tag${match.includes(skill) ? ' tag-match' : ''}`}>{skill}</span>)}
+          </div>
+        </div>
+        {application ? (
+          <p className="hint-box"><Icon name="check-circle" />{t('pj.appliedOn', { date: formatDate(application.when, language) })} · <StatusBadge status={application.status} /></p>
+        ) : (
+          <>
+            <p className="pj-dialog-text">{t('pj.applyText')}</p>
+            <Field as="textarea" rows={4} label={t('pj.note')} hint={t('pj.noteHint')} placeholder={t('pj.notePlaceholder')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} controlProps={{ 'data-autofocus': true }} />
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

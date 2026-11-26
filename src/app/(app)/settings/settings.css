@@ -1,0 +1,36 @@
+/* Settings page — classes prefixed set- */
+.set-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (min-width: 860px) {
+  .set-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 32px; }
+  .set-tabs { position: sticky; top: calc(var(--header-h) + 24px); }
+}
+.set-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+.set-panel:focus { outline: none; }
+
+.set-facts { display: grid; gap: 14px 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.set-facts dt { font-size: var(--fs-xs); font-weight: 600; color: var(--color-text-muted); }
+.set-facts dd { margin-top: 2px; font-weight: 600; overflow-wrap: anywhere; }
+.set-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 18px; font-size: var(--fs-xs); color: var(--color-text-muted); }
+.set-note .icon { flex: none; width: 0.9375rem; height: 0.9375rem; margin-top: 1px; }
+
+.set-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; padding: 18px 0; border-top: 1px solid var(--color-border); }
+.set-row:first-child { padding-top: 0; border-top: 0; }
+.set-row:last-child { padding-bottom: 0; }
+.set-row-copy { min-width: 0; }
+.set-row-title { font-weight: 700; }
+.set-row-text { margin-top: 2px; font-size: var(--fs-sm); line-height: 1.55; color: var(--color-text-secondary); }
+@media (max-width: 559px) { .set-row-stack { flex-direction: column; align-items: stretch; } .set-row-stack .btn { align-self: flex-start; } }
+
+.set-danger { border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border)); }
+.set-danger .panel-title { color: var(--color-danger-ink); }
+
+.set-option-copy { display: grid; gap: 1px; padding-block: 10px; }
+.set-option-title { font-weight: 700; }
+.set-option-text { font-size: var(--fs-xs); color: var(--color-text-secondary); }
+.set-group + .set-group { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--color-border); }
+.set-group-title { margin-bottom: 4px; font-size: 1rem; font-weight: 700; }
+.set-group-lead { margin-bottom: 16px; font-size: var(--fs-sm); color: var(--color-text-secondary); }
+
+.set-form { display: grid; gap: 18px; max-width: 460px; }
+.set-actions { display: flex; flex-wrap: wrap; gap: 10px; }

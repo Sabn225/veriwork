@@ -1,104 +1,171 @@
 'use client';
 import { useState } from 'react';
-import { useLanguage } from '../../../lib/LanguageContext';
-import { usePageTitle } from '../../../lib/usePageTitle';
-import { loc } from '../../../lib/sampleApp';
-import { useApp } from '../../../components/app/AppState';
-import { Icon, PageHeader, StatusBadge } from '../../../components/app/Common';
+import './services.css';
+import Button from '../../../components/ui/Button';
+import EmptyState from '../../../components/ui/EmptyState';
+import Modal from '../../../components/ui/Modal';
+import Tabs, { panelId, tabId } from '../../../components/ui/Tabs';
+import { useToast } from '../../../components/ui/Toast';
 import FormDialog from '../../../components/app/FormDialog';
+import { Icon, PageHeader, StatusBadge } from '../../../components/app/Common';
+import { useApp } from '../../../components/app/AppState';
+import { useLanguage } from '../../../lib/LanguageContext';
+import { loc } from '../../../lib/sampleApp';
+import { usePageTitle } from '../../../lib/usePageTitle';
+
+const FILTERS = ['all', 'active', 'paused'];
+const AVAILABILITY = ['open', 'limited'];
+const dollars = (amount) => `$${Number(amount).toLocaleString('en-US')}`;
 
 export default function ServicesPage() {
-  usePageTitle('app.nav.services');
   const { t, language } = useLanguage();
+  usePageTitle('app.nav.services');
+  const toast = useToast();
   const { state, dispatch } = useApp();
-  const L = (v) => loc(v, language);
+  const [filter, setFilter] = useState('all');
+  const [editing, setEditing] = useState(null); // null | 'new' | a service
+  const [deleting, setDeleting] = useState(null);
 
-  const [dlg, setDlg] = useState(null); // { id: string | null }
-  const [live, setLive] = useState('');
-  const editing = dlg && dlg.id ? state.services.find((s) => s.id === dlg.id) : null;
+  const services = state.services;
+  const counts = {
+    all: services.length,
+    active: services.filter((s) => s.status === 'active').length,
+    paused: services.filter((s) => s.status === 'paused').length,
+  };
+  const shown = filter === 'all' ? services : services.filter((s) => s.status === filter);
+  const tabs = FILTERS.map((id) => ({ id, label: t(`svc.tab.${id}`), count: counts[id] }));
 
-  const availability = { open: t('svc.avail.open'), limited: t('svc.avail.limited'), closed: t('svc.avail.closed') };
   const fields = [
-    { name: 'title', label: t('svc.name'), required: true },
-    { name: 'description', label: t('form.description'), type: 'textarea', required: true },
-    { name: 'skills', label: t('svc.skills'), hint: t('svc.skillsHint'), optional: true },
-    { name: 'price', label: t('svc.price'), type: 'number', required: true },
-    { name: 'deliveryDays', label: t('svc.deliveryDays'), type: 'number', required: true },
-    { name: 'availability', label: t('svc.availability'), type: 'select', options: Object.entries(availability).map(([value, label]) => ({ value, label })) },
-    { name: 'portfolio', label: t('svc.portfolio'), type: 'checks', hint: t('svc.portfolioHint'), emptyText: t('svc.portfolioNone'), options: state.portfolio.map((p) => ({ value: p.id, label: L(p.title) })) },
+    { name: 'title', label: t('svc.field.title'), hint: t('svc.field.titleHint'), required: true, maxLength: 90 },
+    { name: 'description', label: t('svc.field.description'), hint: t('svc.field.descriptionHint'), as: 'textarea', rows: 4, required: true, maxLength: 500 },
+    { name: 'skills', label: t('svc.field.skills'), hint: t('svc.field.skillsHint'), optional: true, maxLength: 120 },
+    { name: 'price', label: t('svc.field.price'), type: 'number', inputMode: 'numeric', min: 1, step: 1, required: true, validate: (v) => (Number(v) >= 1 ? null : t('svc.err.price')) },
+    { name: 'deliveryDays', label: t('svc.field.delivery'), type: 'number', inputMode: 'numeric', min: 1, step: 1, required: true, validate: (v) => (Number.isInteger(Number(v)) && Number(v) >= 1 ? null : t('svc.err.delivery')) },
+    { name: 'availability', label: t('svc.field.availability'), as: 'select', options: AVAILABILITY.map((id) => ({ value: id, label: t(`svc.availability.${id}`) })) },
   ];
-  const initial = editing
-    ? { title: L(editing.title), description: L(editing.description), skills: editing.skills.join(', '), price: editing.price, deliveryDays: editing.deliveryDays, availability: editing.availability, portfolio: editing.portfolio }
-    : { availability: 'open', portfolio: [] };
+  const isNew = editing === 'new';
+  const initial = editing && !isNew
+    ? {
+      title: loc(editing.title, language),
+      description: loc(editing.description, language),
+      skills: editing.skills.join(', '),
+      price: String(editing.price),
+      deliveryDays: String(editing.deliveryDays),
+      availability: editing.availability,
+    }
+    : { availability: 'open' };
 
-  const save = (v) => {
-    const data = {
-      title: v.title,
-      description: v.description,
-      skills: v.skills.split(',').map((s) => s.trim()).filter(Boolean),
-      price: v.price,
-      deliveryDays: v.deliveryDays,
-      availability: v.availability,
-      portfolio: v.portfolio,
+  const save = (values) => {
+    const item = {
+      title: values.title,
+      description: values.description,
+      skills: values.skills.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8),
+      price: Number(values.price),
+      deliveryDays: Number(values.deliveryDays),
+      availability: values.availability || 'open',
     };
-    if (editing) dispatch({ type: 'update', list: 'services', id: editing.id, patch: data });
-    else dispatch({ type: 'add', list: 'services', item: { status: 'active', ...data } });
+    if (isNew) {
+      dispatch({ type: 'add', list: 'services', item: { ...item, status: 'active', portfolio: [] } });
+      toast.success(t('svc.toast.added'));
+    } else {
+      dispatch({ type: 'update', list: 'services', id: editing.id, patch: item });
+      toast.success(t('svc.toast.updated'));
+    }
   };
 
-  const toggleStatus = (s) => {
-    const next = s.status === 'active' ? 'paused' : 'active';
-    dispatch({ type: 'update', list: 'services', id: s.id, patch: { status: next } });
-    setLive(`${L(s.title)}: ${t(`status.${next}`)}`);
+  const toggle = (service) => {
+    const next = service.status === 'active' ? 'paused' : 'active';
+    dispatch({ type: 'update', list: 'services', id: service.id, patch: { status: next } });
+    toast.info(next === 'paused' ? t('svc.toast.paused') : t('svc.toast.resumed'));
+  };
+
+  const confirmDelete = () => {
+    dispatch({ type: 'remove', list: 'services', id: deleting.id });
+    toast.info(t('svc.toast.deleted'));
+    setDeleting(null);
   };
 
   return (
-    <>
+    <div className="app-page">
       <PageHeader
-        title={t('app.nav.services')}
+        title={t('svc.title')}
         lead={t('svc.lead')}
-        actions={<button type="button" className="btn btn-primary" onClick={() => setDlg({ id: null })}><Icon name="plus" />{t('svc.new')}</button>}
+        actions={<Button icon="plus" onClick={() => setEditing('new')}>{t('svc.add')}</Button>}
       />
-      <p className="visually-hidden" role="status" aria-live="polite">{live}</p>
 
-      {state.services.length === 0 ? (
-        <p className="empty">{t('svc.empty')}</p>
+      <p className="hint-box"><Icon name="info" />{t('svc.sampleNote')}</p>
+
+      {services.length === 0 ? (
+        <EmptyState as="h2" icon="package" title={t('svc.empty.title')} text={t('svc.empty.text')} actions={<Button icon="plus" onClick={() => setEditing('new')}>{t('svc.add')}</Button>} />
       ) : (
-        <ul className="rows">
-          {state.services.map((s) => (
-            <li key={s.id} className="row">
-              <div className="row-main">
-                <h2 className="row-title">{L(s.title)}</h2>
-                <p className="row-text">{L(s.description)}</p>
-                {s.skills.length > 0 && <ul className="tags">{s.skills.map((k) => <li key={k} className="tag">{k}</li>)}</ul>}
-                <dl className="facts">
-                  <div><dt>{t('svc.from')}</dt><dd>${s.price}</dd></div>
-                  <div><dt>{t('svc.delivery')}</dt><dd>{s.deliveryDays} {t('svc.days')}</dd></div>
-                  <div><dt>{t('svc.availability')}</dt><dd>{availability[s.availability]}</dd></div>
-                  <div><dt>{t('svc.portfolio')}</dt><dd>{s.portfolio.length} {s.portfolio.length === 1 ? t('svc.portfolioOne') : t('svc.portfolioCount')}</dd></div>
-                </dl>
-                <div className="row-actions">
-                  <button type="button" className="btn btn-secondary btn-sm" aria-label={`${t('common.edit')}: ${L(s.title)}`} onClick={() => setDlg({ id: s.id })}>{t('common.edit')}</button>
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label={`${s.status === 'active' ? t('svc.pause') : t('svc.resume')}: ${L(s.title)}`} onClick={() => toggleStatus(s)}>
-                    {s.status === 'active' ? t('svc.pause') : t('svc.resume')}
-                  </button>
-                </div>
-              </div>
-              <div className="row-side"><StatusBadge status={s.status} /></div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <Tabs idPrefix="svc" label={t('svc.views')} tabs={tabs} value={filter} onChange={setFilter} variant="pill" />
+          <div role="tabpanel" id={panelId('svc', filter)} aria-labelledby={tabId('svc', filter)} tabIndex={-1} className="stack">
+            <p className="svc-count" role="status">{shown.length === 1 ? t('svc.countOne') : t('svc.count', { count: shown.length })}</p>
+            {shown.length === 0 ? (
+              <EmptyState as="h2" icon={filter === 'paused' ? 'timer' : 'package'} title={t(`svc.empty${filter === 'paused' ? 'Paused' : 'Active'}.title`)} text={t(`svc.empty${filter === 'paused' ? 'Paused' : 'Active'}.text`)} />
+            ) : (
+              <ul className="svc-grid">
+                {shown.map((service) => {
+                  const title = loc(service.title, language);
+                  const paused = service.status === 'paused';
+                  return (
+                    <li key={service.id}>
+                      <article className="svc-card" data-paused={paused || undefined}>
+                        <div className="svc-head">
+                          <h2 className="svc-title">{title}</h2>
+                          <StatusBadge status={service.status} />
+                        </div>
+                        <p className="svc-desc">{loc(service.description, language)}</p>
+                        {service.skills.length > 0 ? (
+                          <div className="tags">{service.skills.map((skill) => <span key={skill} className="tag">{skill}</span>)}</div>
+                        ) : null}
+                        <ul className="svc-facts">
+                          <li><Icon name="banknote" /><strong>{t('svc.from', { price: dollars(service.price) })}</strong></li>
+                          <li><Icon name="clock" />{service.deliveryDays === 1 ? t('svc.deliveryOne') : t('svc.delivery', { count: service.deliveryDays })}</li>
+                          <li><Icon name={service.availability === 'open' ? 'check-circle' : 'hourglass'} />{t(`svc.availability.${service.availability}`)}</li>
+                          {service.portfolio.length > 0 ? <li><Icon name="folder" />{t('svc.portfolio', { count: service.portfolio.length })}</li> : null}
+                        </ul>
+                        <div className="svc-actions">
+                          <Button variant="outline" size="sm" icon="edit" onClick={() => setEditing(service)} aria-label={`${t('svc.edit')}: ${title}`}>{t('svc.edit')}</Button>
+                          <Button variant="ghost" size="sm" icon={paused ? 'play' : 'timer'} onClick={() => toggle(service)} aria-label={`${paused ? t('svc.resume') : t('svc.pause')}: ${title}`}>{paused ? t('svc.resume') : t('svc.pause')}</Button>
+                          <Button variant="ghost" size="sm" iconOnly icon="trash" className="svc-delete" onClick={() => setDeleting(service)} aria-label={`${t('svc.delete')}: ${title}`} title={t('svc.delete')} />
+                        </div>
+                      </article>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </>
       )}
-      <p className="sample-note">{t('common.sample')}</p>
 
       <FormDialog
-        open={!!dlg}
-        onClose={() => setDlg(null)}
-        title={editing ? t('svc.edit') : t('svc.new')}
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={isNew ? t('svc.dialog.addTitle') : t('svc.dialog.editTitle')}
+        description={isNew ? t('svc.dialog.addText') : t('svc.dialog.editText')}
         fields={fields}
         initial={initial}
-        submitLabel={editing ? t('common.save') : t('common.add')}
+        submitLabel={isNew ? t('svc.add') : t('common.save')}
         onSubmit={save}
       />
-    </>
+
+      <Modal
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        role="alertdialog"
+        size="sm"
+        title={t('svc.deleteTitle')}
+        description={deleting ? t('svc.deleteText', { title: loc(deleting.title, language) }) : undefined}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setDeleting(null)} data-autofocus>{t('common.cancel')}</Button>
+            <Button variant="danger" onClick={confirmDelete}>{t('svc.deleteConfirm')}</Button>
+          </>
+        )}
+      />
+    </div>
   );
 }
